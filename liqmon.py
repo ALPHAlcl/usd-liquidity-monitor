@@ -42,13 +42,21 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 DIR = os.path.dirname(os.path.abspath(__file__))
-SERIES = os.path.join(DIR, 'liq-series.json')
-STATE = os.path.join(DIR, 'liq-state.json')
-CONFIG = os.path.join(DIR, 'liq-config.json')
-LOG = os.path.join(DIR, 'liq.log')
-PAGE = os.path.join(DIR, 'liq-history.html')
-LOCK = os.path.join(DIR, '.liq.lock')
-HEARTBEAT = os.path.join(DIR, '.heartbeat')
+# 数据/页面可以放别处（CI 里用 LIQ_DATA_DIR 指到 data/ 目录，代码目录保持只读）
+DATA = os.environ.get('LIQ_DATA_DIR') or DIR
+SERIES = os.path.join(DATA, 'liq-series.json')
+STATE = os.path.join(DATA, 'liq-state.json')
+CONFIG = os.path.join(DATA, 'liq-config.json')
+LOG = os.path.join(DATA, 'liq.log')
+PAGE = os.path.join(DATA, 'liq-history.html')
+LOCK = os.path.join(DATA, '.liq.lock')
+HEARTBEAT = os.path.join(DATA, '.heartbeat')
+
+# 云端/跨平台通知（二选一，都没配就退回本机通知）：
+#   LIQ_BARK_KEY      → 推送到手机 Bark App
+#   LIQ_WEBHOOK_URL   → POST JSON {"title","body","url"} 到任意 webhook（Telegram 中继/Slack/自建都行）
+BARK_KEY = os.environ.get('LIQ_BARK_KEY', '').strip()
+WEBHOOK = os.environ.get('LIQ_WEBHOOK_URL', '').strip()
 # 通知用的小工具（可选）：优先环境变量 LIQ_XNOTIFY，其次同目录上级的 xnotify/XNotify.app。
 # 没有就用 macOS 系统通知（osascript）兜底。
 XNOTIFY = (os.environ.get('LIQ_XNOTIFY')
@@ -793,8 +801,32 @@ def page_url():
     return 'file://' + PAGE
 
 
+def notify_cloud(title, body):
+    """云端通知：Bark 推手机 或 通用 webhook。成功返回 True。"""
+    try:
+        if BARK_KEY:
+            payload = json.dumps({'device_key': BARK_KEY, 'title': title,
+                                  'body': body[:1500], 'url': page_url()}).encode()
+            req = urllib.request.Request('https://api.day.app/push', data=payload,
+                                         headers={'Content-Type': 'application/json'})
+            urllib.request.urlopen(req, timeout=15)
+            return True
+        if WEBHOOK:
+            payload = json.dumps({'title': title, 'body': body[:1500],
+                                  'url': page_url()}).encode()
+            req = urllib.request.Request(WEBHOOK, data=payload,
+                                         headers={'Content-Type': 'application/json'})
+            urllib.request.urlopen(req, timeout=15)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def notify(title, body):
     if os.environ.get('LIQ_NO_NOTIFY') == '1':
+        return
+    if notify_cloud(title, body):
         return
     def esc(s):
         return s.replace('\\', '\\\\').replace('"', '\\"')

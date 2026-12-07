@@ -27,7 +27,7 @@ import liqmon as L            # noqa: E402
 import liqpage                # noqa: E402
 
 TZ = timezone(timedelta(hours=8))
-OUT = os.path.join(L.DIR, 'liq-backtest.html')
+OUT = os.path.join(L.DATA, 'liq-backtest.html')
 
 START = '2021-12-01'
 HORIZONS = (5, 20, 60)

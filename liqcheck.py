@@ -16,7 +16,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import liqmon                      # noqa: E402
 
-HERE = liqmon.DIR
+HERE = liqmon.DATA
 PAGE = os.path.join(HERE, 'liq-history.html')
 
 # 曾经出现过、但已经过时/错误的句子，页面上绝不能再有

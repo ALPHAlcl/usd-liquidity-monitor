@@ -1,0 +1,75 @@
+name: monitor
+
+# 24/7 云端运行：每 30 分钟拉官方数据 → 生成面板 → 发布到 GitHub Pages
+# 持久化用 Actions cache（不往仓库里塞数据，避免仓库膨胀）
+# 注意：定时任务不保证准时（常见延迟几分钟到几十分钟）；公共仓库 60 天无活动会自动暂停
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: monitor
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 恢复上次的序列缓存/状态灯（缓存丢了也能跑，只是第一次会重新回补）
+      - name: Restore data cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: liq-data-${{ github.run_id }}
+          restore-keys: liq-data-
+
+      - name: Fetch data and render dashboard
+        env:
+          LIQ_DATA_DIR: ${{ github.workspace }}/data
+          # 想收手机推送：Settings → Secrets 配 LIQ_BARK_KEY 或 LIQ_WEBHOOK_URL
+          LIQ_BARK_KEY: ${{ secrets.LIQ_BARK_KEY }}
+          LIQ_WEBHOOK_URL: ${{ secrets.LIQ_WEBHOOK_URL }}
+        run: |
+          mkdir -p data
+          python liqmon.py
+          python liqcheck.py || true
+          # 周日顺手重算回测页（或缓存里没有回测页时）
+          if [ "$(date -u +%u)" = "7" ] || [ ! -f data/liq-backtest.html ]; then
+            python liqbacktest.py || true
+          fi
+
+      - name: Save data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: liq-data-${{ github.run_id }}
+
+      - name: Assemble site
+        run: |
+          mkdir -p site
+          cp data/liq-history.html site/index.html
+          if [ -f data/liq-backtest.html ]; then cp data/liq-backtest.html site/backtest.html; fi
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

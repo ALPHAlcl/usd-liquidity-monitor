@@ -15,3 +15,5 @@ liq.out.*
 *.tmp
 __pycache__/
 .DS_Store
+data/
+site/
