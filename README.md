@@ -43,7 +43,26 @@ SRF 用量飙升 → 联储临时接盘 → 准备金/RRP 缓冲耗尽 → 被�
 | IORB / 准备金 / TGA / RRP / 纳指 / 实际利率 / 美元指数 | FRED `fredgraph.csv` |
 | BTC / 黄金 | Binance → Kraken → Coinbase 三路自动切换；金价优先 Yahoo `GC=F`，退 PAXG |
 
-## 安装（macOS）
+## ☁️ 24/7 云端模式（推荐，免费）
+
+仓库自带 GitHub Actions 工作流，**不用自己的电脑常开**：
+
+- 每 30 分钟自动拉数据、判规则、重新生成面板
+- 面板自动发布到 GitHub Pages，人人可看：
+  - 面板：https://alphalcl.github.io/usd-liquidity-monitor/
+  - 回测：https://alphalcl.github.io/usd-liquidity-monitor/backtest.html
+- 运行状态用 Actions cache 持久化（不往仓库塞数据，仓库不会膨胀）
+- 想收手机推送：仓库 Settings → Secrets 加 `LIQ_BARK_KEY`（Bark App）或 `LIQ_WEBHOOK_URL`（任意 webhook）
+
+Fork 后要打开两处：Settings → Pages → Source 选 **GitHub Actions**；Actions 标签页允许 workflow 运行。
+
+**GitHub Actions 的取舍（务必知道）**：
+- 定时任务**不保证准时**，常见延迟几分钟到几十分钟（官方文档说明高负载时会排队）
+- 公共仓库 60 天无提交会自动暂停 schedule，需要手动启用
+- 单次任务最长 6 小时，我们的任务约 1 分钟
+- cache 可能被回收（7 天不用），丢了会重新回补，不影响结果
+
+## 安装（macOS 本地）
 
 ```bash
 git clone https://github.com/ALPHAlcl/usd-liquidity-monitor.git
