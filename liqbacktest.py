@@ -55,6 +55,61 @@ def fetch_binance(symbol, start='2021-12-01'):
     return out
 
 
+def fetch_kraken_range(pair, start='2021-12-01'):
+    """Kraken 分页（每页约 720 根日线，用 since 往后翻）"""
+    out = {}
+    ts = int(datetime.strptime(start, '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp())
+    for _ in range(8):
+        d = L.get_json('https://api.kraken.com/0/public/OHLC?pair=%s&interval=1440&since=%d'
+                       % (pair, ts))
+        res = d.get('result') or {}
+        rows = res.get(list(res)[0]) if res else []
+        if not rows:
+            break
+        for row in rows:
+            out[datetime.fromtimestamp(int(row[0]), timezone.utc).strftime('%Y-%m-%d')] = float(row[4])
+        last = int(rows[-1][0])
+        if last <= ts:
+            break
+        ts = last
+    return out
+
+
+def fetch_coinbase_range(pair, start='2021-12-01'):
+    """Coinbase 分页（每页 300 根，按 start/end 分段）"""
+    out = {}
+    t0 = int(datetime.strptime(start, '%Y-%m-%d').replace(tzinfo=timezone.utc).timestamp())
+    now = int(datetime.now(timezone.utc).timestamp())
+    while t0 < now:
+        t1 = min(t0 + 300 * 86400, now)
+        d = L.get_json('https://api.exchange.coinbase.com/products/%s/candles'
+                       '?granularity=86400&start=%s&end=%s'
+                       % (pair,
+                          datetime.fromtimestamp(t0, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+                          datetime.fromtimestamp(t1, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')))
+        for row in d:
+            out[datetime.fromtimestamp(int(row[0]), timezone.utc).strftime('%Y-%m-%d')] = float(row[4])
+        t0 = t1
+    return out
+
+
+def fetch_price(binance_sym, kraken_pair, cb_pair, start='2021-12-01', min_rows=200):
+    """历史行情：Binance → Kraken → Coinbase（GitHub Actions 上 Binance 常被 451 封锁）"""
+    # Kraken 的 OHLC 只保留最近 ~720 天，回测要 5 年 → Coinbase 优先于 Kraken
+    for name, fn in (('binance', lambda: fetch_binance(binance_sym, start)),
+                     ('coinbase', lambda: fetch_coinbase_range(cb_pair, start)),
+                     ('kraken', lambda: fetch_kraken_range(kraken_pair, start))):
+        try:
+            out = fn()
+            if len(out) >= min_rows:
+                print('  行情：%s (%s) %d 天' % (name, binance_sym, len(out)))
+                return out
+            print('  行情：%s (%s) 只有 %d 天，换下一个源' % (name, binance_sym, len(out)))
+        except Exception as e:
+            print('  行情：%s (%s) 失败：%s' % (name, binance_sym, e))
+    return {}
+
+
 def fetch_gold_5y():
     """雅虎 5 年日线（可能被限流，失败就只跑币）"""
     url = 'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=5y&interval=1d'
@@ -119,13 +174,14 @@ def main(argv):
     bills = L.fetch_soma()
     print('  SRF %d 天, SOFR %d, IORB %d, SOMA %d 周' % (len(srf), len(sofr), len(iorb), len(bills)))
     ndx = L.fetch_fred('NASDAQ100')
-    btc = fetch_binance('BTCUSDT')
+    btc = fetch_price('BTCUSDT', 'XBTUSD', 'BTC-USD')
     gold = {}
     try:
         gold = fetch_gold_5y()
+        print('  黄金：Yahoo GC=F %d 天' % len(gold))
     except Exception as e:
-        print('  雅虎黄金失败（%s），改用 PAXG（链上黄金，Binance）' % e)
-        gold = fetch_binance('PAXGUSDT')
+        print('  雅虎黄金失败（%s），改用 PAXG 链' % e)
+        gold = fetch_price('PAXGUSDT', 'PAXGUSD', 'PAXG-USD')
     print('  BTC %d 天, 黄金 %d 天, 纳指 %d 天' % (len(btc), len(gold), len(ndx)))
 
     days = sorted(srf)
