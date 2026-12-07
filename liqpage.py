@@ -1,0 +1,682 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""美元流动性监控 · 汇总页生成器（纯 stdlib，无外链、无外部 JS）"""
+import html as H
+from datetime import datetime, timedelta, timezone
+
+TZ = timezone(timedelta(hours=8))
+
+RULE_NAMES = {
+    'SRF_STRESS': 'SRF 用量放大',
+    'SPREAD_STRESS': 'SOFR 高于 IORB',
+    'BUFFER_THIN': '缓冲见底',
+    'STRESS_PERSIST': '挤压持续',
+    'BILLS_PURCHASE': '联储买短债',
+    'EQ_BLOOD': '纳指跌破逼宫线',
+    'DIVERGENCE': '金涨纳指跌（背离买入信号）',
+    'FOMC_WATCH': 'FOMC 决议临近',
+}
+
+CSS = """
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--dim:#8b949e;
+--grn:#3fb950;--ylw:#d29922;--red:#f85149;--gry:#6e7681}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--tx);
+font:14px/1.6 -apple-system,"PingFang SC","Helvetica Neue",sans-serif}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:28px 0 10px;color:var(--dim);font-weight:600;letter-spacing:.04em}
+.sub{color:var(--dim);font-size:12px}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:13px;
+font-weight:600;margin-left:8px;vertical-align:2px}
+.b-grn{background:rgba(63,185,80,.15);color:var(--grn)}
+.b-ylw{background:rgba(210,153,34,.15);color:var(--ylw)}
+.b-red{background:rgba(248,81,73,.15);color:var(--red)}
+.b-gry{background:rgba(110,118,129,.2);color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}
+.k{color:var(--dim);font-size:12px}
+.v{font-size:22px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+.n{color:var(--dim);font-size:11px;margin-top:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);
+border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:13px}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd);
+font-variant-numeric:tabular-nums}
+th{color:var(--dim);font-weight:500;font-size:12px}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:none}
+.hi{color:var(--ylw)}.hot{color:var(--red)}.ok{color:var(--grn)}
+ul.rules{margin:0;padding-left:18px}
+ul.rules li{margin:6px 0}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;margin-right:8px}
+.p-warn{background:rgba(210,153,34,.18);color:var(--ylw)}
+.p-trig{background:rgba(248,81,73,.18);color:var(--red)}
+.p-info{background:rgba(139,148,158,.18);color:var(--dim)}
+.p-sig{background:rgba(63,185,80,.18);color:var(--grn)}
+.foot{margin-top:28px;color:var(--dim);font-size:11px;line-height:1.9}
+svg{display:block;width:100%;height:auto;background:var(--card);
+border:1px solid var(--bd);border-radius:10px}
+.empty{color:var(--dim);padding:16px;background:var(--card);border-radius:10px}
+.stale{margin-top:12px;padding:10px 14px;border-radius:8px;font-size:12px;
+background:rgba(210,153,34,.12);color:var(--ylw);border:1px solid rgba(210,153,34,.3)}
+.help{background:var(--card);border:1px solid var(--bd);border-radius:10px;
+padding:16px 20px;font-size:13.5px;line-height:1.85}
+.help h3{font-size:14px;margin:18px 0 6px;color:var(--tx)}
+.help h3:first-child{margin-top:0}
+.help p{margin:6px 0}
+.help b{color:var(--tx)}
+.help .q{color:var(--dim)}
+.help table{font-size:12.5px;margin:10px 0}
+.help th{text-align:left;white-space:nowrap}
+.help code{background:#0d1117;border:1px solid var(--bd);padding:1px 5px;
+border-radius:4px;font-size:12px}
+.help td{text-align:left;vertical-align:top}
+.help td:first-child{white-space:nowrap;color:var(--tx)}
+.ok2{color:var(--grn)}.bad{color:var(--red)}
+.steps{margin:6px 0 0;padding-left:20px}
+.steps li{margin:4px 0}
+.note{color:var(--dim);font-size:11.5px;margin:8px 0 0;line-height:1.7}
+.limits{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px 20px;font-size:13px}
+.limits dt{color:var(--ylw);font-weight:600;margin-top:12px}
+.limits dt:first-child{margin-top:0}
+.limits dd{margin:4px 0 0;color:var(--dim);line-height:1.8}
+.summary{background:linear-gradient(180deg,rgba(88,166,255,.10),rgba(88,166,255,.03));
+border:1px solid #1f3b5c;border-radius:10px;padding:16px 20px;margin-top:18px;font-size:14px;line-height:1.9}
+.summary .tag{color:#58a6ff;font-size:12px;letter-spacing:.08em;font-weight:600}
+.src{color:var(--dim);font-size:11.5px;margin-top:8px}
+@media print{
+  body{background:#fff;color:#111;padding:0}
+  .wrap{max-width:none}
+  h1,h2{color:#111}.sub,.foot,.n,.k,.q{color:#555}
+  .card,table,svg,.help,.summary{background:#fff;border-color:#ccc}
+  th,td{border-color:#ddd}
+  .badge{border:1px solid #999}
+  a{color:#111}
+  h2{page-break-after:avoid}
+  table,.help,.card{page-break-inside:avoid}
+}
+"""
+
+
+def yi(v):
+    if v is None:
+        return '—'
+    if abs(v) >= 1e8:
+        return '%.0f 亿' % (v / 1e8)
+    if abs(v) >= 1e6:
+        return '%.0f 万' % (v / 1e4)
+    return '0 亿'
+
+
+def wan(v):
+    return '%.2f 万亿' % (v / 1e12) if v is not None else '—'
+
+
+def bp(v):
+    return '%+.1f' % v if v is not None else '—'
+
+
+def syi(v):
+    """带符号亿；小数值保留一位小数"""
+    if v is None:
+        return '—'
+    if 0 < abs(v) < 1e8:
+        return '%+.1f 亿' % (v / 1e8)
+    return '%+.0f 亿' % (v / 1e8)
+
+
+def chart(rows, threshold):
+    if not rows:
+        return '<div class="empty">暂无 SRF 数据</div>'
+    W, HH, pad_l, pad_b = 900, 210, 8, 34
+    n = len(rows)
+    peak = max([v for _, v in rows] + [threshold * 1.15]) or 1.0
+    bw = (W - pad_l * 2) / n
+    parts = []
+    for i, (d, v) in enumerate(rows):
+        h = (v / peak) * (HH - pad_b - 12)
+        x = pad_l + i * bw
+        y = HH - pad_b - h
+        color = '#d29922' if v >= threshold else '#2d6a9f'
+        parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"/>'
+                     % (x + 0.5, y, max(bw - 1, 1), max(h, 1), color))
+    ty = HH - pad_b - (threshold / peak) * (HH - pad_b - 12)
+    parts.append('<line x1="0" y1="%.1f" x2="%d" y2="%.1f" stroke="#8b949e" '
+                 'stroke-dasharray="4 4" opacity=".55"/>' % (ty, W, ty))
+    parts.append('<text x="6" y="%.1f" fill="#8b949e" font-size="10">阈值 %s</text>'
+                 % (max(ty - 5, 11), yi(threshold)))
+    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>'
+                 % (pad_l, HH - 10, rows[0][0]))
+    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
+                 % (W - pad_l, HH - 10, rows[-1][0]))
+    parts.append('<text x="%d" y="14" fill="#8b949e" font-size="10" text-anchor="end">峰值 %s</text>'
+                 % (W - 4, yi(peak)))
+    return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
+
+
+def badge(light):
+    cls = {'green': 'b-grn', 'yellow': 'b-ylw', 'red': 'b-red'}.get(light, 'b-gry')
+    txt = {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
+           'red': '买短债疑似启动', 'grey': '数据不足'}.get(light, light)
+    return '<span class="badge %s">%s</span>' % (cls, H.escape(txt))
+
+
+def render(series, state, cfg, result):
+    daily = series.get('daily') or {}
+    weekly = series.get('weekly') or {}
+    m = result.get('metrics') or {}
+    light = result.get('light') or 'grey'
+    now = datetime.now(TZ).strftime('%Y-%m-%d %H:%M')
+    dkeys = sorted(d for d in daily
+                   if daily[d].get('srf') is not None or daily[d].get('sofr') is not None)
+    wkeys = sorted(weekly)
+
+    srf = m.get('srf')
+    spread = m.get('spread_bp')
+    bw = m.get('bills_wow')
+    rs = m.get('reserves')
+    cards = (
+        '<div class="grid">'
+        '<div class="card"><div class="k">SRF 近 %d 日峰值</div><div class="v">%s</div>'
+        '<div class="n">峰值日 %s · 最新 %s%s · 挤压线 %s</div></div>'
+        '<div class="card"><div class="k">SOFR − IORB</div><div class="v %s">%s</div>'
+        '<div class="n">SOFR %s / IORB %s · EFFR %s</div></div>'
+        '<div class="card"><div class="k">SOMA 短债周增</div><div class="v %s">%s</div>'
+        '<div class="n">周增 ≥ %s 视为 RMP 启动</div></div>'
+        '<div class="card"><div class="k">准备金</div><div class="v %s">%s</div>'
+        '<div class="n">RRP 余额 %s</div></div></div>'
+    ) % (
+        int(m.get('srf_window') or cfg.get('srf_window', 5)), yi(m.get('srf_max')),
+        H.escape(str(m.get('srf_max_date') or '—')),
+        yi(srf), '（仅上午场）' if m.get('srf_partial') else '',
+        yi(cfg['srf_stress_abs']),
+        'hi' if (spread is not None and spread >= cfg['spread_stress_bp']) else '',
+        ('%s bp' % bp(spread)) if spread is not None else '—',
+        '%.2f%%' % m['sofr'] if m.get('sofr') is not None else '—',
+        '%.2f%%' % m['iorb'] if m.get('iorb') is not None else '—',
+        '%.2f%%' % m['effr'] if m.get('effr') is not None else '—',
+        'hot' if (bw is not None and bw >= cfg['bills_purchase_wow']) else '',
+        syi(bw), yi(cfg['bills_purchase_wow']),
+        'hi' if (rs is not None and rs < cfg['reserves_low']) else '', wan(rs), yi(m.get('rrp')))
+
+    def pct(v):
+        return '%+.1f%%' % v if v is not None else '—'
+
+    r10, dxy = m.get('real10_chg20'), m.get('dxy_chg20')
+    if r10 is not None and dxy is not None:
+        env = ('实际利率 %s、美元 %s → %s（FRED 日频）'
+               % ('上行' if r10 > 0 else '下行',
+                  '走强' if dxy > 0 else '走弱',
+                  '压制金价' if (r10 > 0 or dxy > 0) else '利好金价'))
+    else:
+        env = '实际利率与美元指数数据暂缺'
+    asset_cards = ''
+    if m.get('gold_px') or m.get('btc_px'):
+        asset_cards = (
+            '<div class="grid" style="margin-top:12px">'
+            '<div class="card"><div class="k">黄金 %s</div><div class="v">$%s</div>'
+            '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s</div></div>'
+            '<div class="card"><div class="k">BTC/USDT</div><div class="v">$%s</div>'
+            '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s</div></div>'
+            '<div class="card"><div class="k">纳指 100</div><div class="v">%s</div>'
+            '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 逼宫线 %s</div></div>'
+            '</div>'
+            '<div class="note">10Y 实际利率 <b>%s%%</b>（20 日 %s）· 美元指数 <b>%s</b>（20 日 %s）'
+            '—— %s</div>'
+        ) % (H.escape(m.get('gold_src') or 'GC=F'),
+             ('%.0f' % m['gold_px']) if m.get('gold_px') else '—',
+             pct(m.get('gold_ret20')), pct(m.get('gold_ret60')), pct(m.get('gold_hi_gap')),
+             ('%.0f' % m['btc_px']) if m.get('btc_px') else '—',
+             pct(m.get('btc_ret20')), pct(m.get('btc_ret60')), pct(m.get('btc_hi_gap')),
+             ('%.0f' % m['ndx_px']) if m.get('ndx_px') else '—',
+             pct(m.get('ndx_ret20')), pct(m.get('ndx_ret60')), pct(m.get('ndx_hi_gap')),
+             ('%.0f' % m['ndx_mar_low']) if m.get('ndx_mar_low') else '—',
+             ('%.2f' % m['real10']) if m.get('real10') is not None else '—',
+             pct(m.get('real10_chg20')),
+             ('%.1f' % m['dxy']) if m.get('dxy') is not None else '—',
+             pct(m.get('dxy_chg20')), env)
+
+    rules = result.get('rules') or []
+    if rules:
+        rules_html = '<ul class="rules">' + ''.join(
+            '<li><span class="pill %s">%s</span>%s</li>'
+            % ({'trigger': 'p-trig', 'warn': 'p-warn', 'signal': 'p-sig'}.get(r['level'], 'p-info'),
+               {'trigger': '已触发', 'warn': '警示', 'signal': '信号'}.get(r['level'], '背景'),
+               H.escape(r['text']))
+            for r in rules) + '</ul>'
+    else:
+        rules_html = '<div class="empty">当前没有规则被触发。</div>'
+
+    tail = ''
+    p99, med = m.get('sofr_p99'), m.get('sofr')
+    if p99 is not None and med is not None:
+        tail = (' 当天 SOFR 尾部（99 分位）%.2f%% vs 中位 %.2f%%：%s'
+                % (p99, med,
+                   '尾部明显高于中位，说明有机构在付高价借钱' if p99 - med >= 0.05
+                   else '尾部与中位接近，资金分布正常'))
+
+    pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-60:]
+    svg = chart(pts, cfg['srf_stress_abs'])
+
+    drows = []
+    for d in reversed(dkeys[-22:]):          # 约一个月的交易日
+        r = daily[d]
+        sp = None
+        if r.get('sofr') is not None and r.get('iorb') is not None:
+            sp = round((r['sofr'] - r['iorb']) * 100, 1)
+        pending = (d == dkeys[-1] and (r.get('srf_ops') or 0) < 2)
+        drows.append(
+            '<tr><td>%s%s</td><td class="%s">%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+            % (d, '<span class="n"> 仅上午场</span>' if pending else '',
+               'hi' if (r.get('srf') or 0) >= cfg['srf_stress_abs'] else '',
+               yi(r.get('srf')),
+               '%.2f%%' % r['sofr'] if r.get('sofr') is not None else '—',
+               '%.2f%%' % r['iorb'] if r.get('iorb') is not None else '—',
+               bp(sp), yi(r.get('rrp'))))
+
+    prev_bills = None
+    prev_bills_day = None
+    wrows = []
+    for d in wkeys[-10:]:
+        w = weekly[d]
+        b = w.get('bills')
+        delta = None
+        if b is not None and prev_bills is not None:
+            try:
+                gap = (datetime.strptime(d, '%Y-%m-%d')
+                       - datetime.strptime(prev_bills_day, '%Y-%m-%d')).days
+            except Exception:
+                gap = 7
+            weeks = max(1, int(round(gap / 7.0)))
+            if 4 <= gap <= 60:
+                delta = (b - prev_bills) / weeks
+        wrows.append(
+            '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td class="%s">%s</td></tr>'
+            % (d, wan(w.get('reserves')), wan(w.get('tga')), yi(w.get('bills')),
+               yi(w.get('soma_total')),
+               'hot' if (delta is not None and delta >= cfg['bills_purchase_wow']) else '',
+               syi(delta)))
+        if b is not None:
+            prev_bills, prev_bills_day = b, d
+
+    fired = state.get('fired') or {}
+    keys = sorted(fired, reverse=True)[:15]
+    frows = ''.join('<li>%s · <b>%s</b></li>'
+                    % (H.escape(k.split(':')[0]),
+                       H.escape(RULE_NAMES.get(k.split(':')[1], k.split(':')[1])))
+                    for k in keys) or '<li>暂无</li>'
+
+    head = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+    head += '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    # 打开着标签页就自动刷新（本地文件没有推送，靠这个实现"看着它更新"）
+    head += '<meta http-equiv="refresh" content="300">'
+    head += '<title>美元流动性监控</title><style>%s</style></head><body><div class="wrap">' % CSS
+    head += '<h1>美元流动性监控%s</h1>' % badge(light)
+
+    stale = ''
+    ref = m.get('srf_latest') or result.get('data_date')
+    if ref:
+        try:
+            gap = (datetime.now(TZ).date() - datetime.strptime(ref, '%Y-%m-%d').date()).days
+            if gap >= 5:
+                stale = ('<div class="stale">⚠️ SRF 最新数据停在 %s，距今 %d 天——'
+                         '可能是关机/睡眠太久，或数据源异常（见第九节与 liq.log）</div>'
+                         % (H.escape(ref), gap))
+        except ValueError:
+            pass
+    head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送</div>'
+             % (H.escape(str(result.get('data_date') or '—')), now)) + stale
+    if m.get('offline'):
+        head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
+                 '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
+
+    body = [summary_block(result, cfg),
+            '<h2>一、当前状态</h2>', cards, asset_cards,
+            '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
+            '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
+            '这里只提供证据，不下结论。</div>',
+            '<h2>二、SRF 每日用量（近 60 个交易日）</h2>', svg,
+            '<h2>三、日度明细</h2>',
+            '<div class="note">先看这四条，再看数字：① SRF 每天两场（美东 8:15 / 13:30），'
+            '北京时间晚上看到的当天数字<b>可能只是上午场</b>（会标「仅上午场」），完整值要等下午场'
+            '（北京次日凌晨 1:30 左右）。② SOFR 由纽约联储在<b>下一个交易日</b>发布，所以最新一行常只有 SRF、'
+            '没有 SOFR 和利差——是发布节奏，不是缺数据（周五的 SOFR 要等下周一）。'
+            '③ 周末没有 SRF 操作，表里就没有周六周日的行。④ 黄色 = 超过 200 亿挤压线。%s</div>' % tail,
+            '<table><tr><th>日期</th><th>SRF</th><th>SOFR</th><th>IORB</th>'
+            '<th>利差(bp)</th><th>RRP</th></tr>%s</table>' % ''.join(drows),
+            '<h2>四、周度（H.4.1 / SOMA）</h2>',
+            '<table><tr><th>截至日</th><th>准备金</th><th>TGA</th><th>bills</th>'
+            '<th>SOMA 总量</th><th>短债周增</th></tr>%s</table>' % ''.join(wrows),
+            '<div class="note">注：准备金与 TGA 来自 H.4.1，是<b>截至周三那一周的周平均值</b>（不是时点值）；'
+            'bills 来自 SOMA 持仓，是<b>时点值</b>（通常周三，节假日会平移，如 11-10 是周二）。'
+            '「短债周增」与判灯同口径：按间隔周数折算成每周。月末/季末当天的尖峰可能被平均掉'
+            '或不在快照里；周增还含到期与再投资，近似买入量但不完全等价。</div>',
+            '<h2>五、规则</h2>', rules_html,
+            '<h2>六、最近触发记录（显示最近 15 条，共 %d 条）</h2><ul class="rules">%s</ul>'
+            % (len([k for k in fired]), frows),
+            '<h2>七、看不懂？三分钟看完</h2>', help_block(m, cfg),
+            '<h2>八、怎么用</h2>', usage_block(m, cfg),
+            '<h2>九、数据源健康</h2>', health_block(m, state, result),
+            '<h2>十、已知局限（这些不是 bug，是数据和方法本身的边界）</h2>', limits_block(),
+            '<h2>十一、方法与出处</h2>', method_block(cfg)]
+
+    foot = ('<div class="foot">数据来源：纽约联储 Markets API（SRF 每日操作结果 / SOFR·EFFR·OBFR / '
+            'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD）。全部免 key，0 token。<br>'
+            '逻辑：SRF 用量飙升 → 联储临时接盘 → 缓冲耗尽 → 被迫买短债（RMP）→ 黄金先动、'
+            '风险资产见底。<br>'
+            '<a href="liq-backtest.html">→ 看规则回测（历史触发点与之后金/币表现）</a><br>'
+            '<b>0 token</b>：本页由本地 Python 标准库脚本生成，无 API key、无模型调用、无第三方包；'
+            '每轮约 14 个 HTTP 请求，30 分钟一次，全部是官方免 key 接口。<br>'
+            '阈值可在 liq-config.json 覆盖：SRF 挤压线 %s / 利差 %s / '
+            '准备金下限 %s / RRP 下限 %s / 短债周增 %s。</div>'
+            % (yi(cfg['srf_stress_abs']), '%.0fbp' % cfg['spread_stress_bp'],
+               wan(cfg['reserves_low']), yi(cfg['rrp_low']),
+               yi(cfg['bills_purchase_wow'])))
+
+    return head + ''.join(body) + foot + '</div></body></html>'
+
+
+def summary_block(result, cfg):
+    m = result.get('metrics') or {}
+    light = result.get('light')
+    srf, spread, rs, rrp = m.get('srf'), m.get('spread_bp'), m.get('reserves'), m.get('rrp')
+    bw = m.get('bills_wow')
+    facts = []
+    if m.get('srf_max') is not None:
+        facts.append('SRF 近%d日峰值 %s（最新 %s%s）'
+                     % (m.get('srf_window') or 5, yi(m['srf_max']), yi(srf),
+                        '，仅上午场' if m.get('srf_partial') else ''))
+    if spread is not None:
+        facts.append('SOFR 比 IORB 高 %+.0fbp' % spread)
+    if rs is not None:
+        facts.append('准备金 %s' % wan(rs))
+    if rrp is not None:
+        facts.append('RRP 仅 %s' % yi(rrp))
+    fact = '、'.join(facts) or '数据不足'
+
+    rules = result.get('rules') or []
+    ids = [r['id'] for r in rules]
+    if light == 'red':
+        verdict = ('短债周增 %s 已达触发线 %s——联储<b>疑似</b>开始买短债（需核对购买公告，'
+                   '周增还混着到期再投资）。按海耶斯的框架，这是他说的「市场底」标志；'
+                   '但本页回测（2021-12 至今）并不支持「买债后 60 日必涨」，请以回测页为准。'
+                   % (('+%.0f 亿' % (bw / 1e8)) if bw is not None else '—',
+                      yi(cfg['bills_purchase_wow'])))
+    elif light == 'yellow':
+        if 'EQ_BLOOD' in ids:
+            verdict = ('纳指已跌破 2026 年 3 月低点（逼宫线）——按海耶斯《黄仁勋福音》，'
+                       '这是联储出手的必要条件，但联储还没动作，先苦的阶段还没结束。')
+        else:
+            verdict = ('资金面已经出现挤压信号，但美联储还没开始买短债（短债周增 %s，'
+                       '触发线 %s）。这正是海耶斯说的「转向路径上」：压力有了，动作还没来。'
+                       '下一个观察点是美联储是否真的恢复购买短期国债（RMP）——'
+                       '一旦开始，短债持仓会周增，页面会转红。'
+                       % (('+%.0f 亿' % (bw / 1e8)) if bw is not None else '—',
+                          yi(cfg['bills_purchase_wow'])))
+    elif light == 'green':
+        if 'DIVERGENCE' in ids:
+            verdict = ('资金面没有事件，但出现了「金涨、纳指跌」的背离信号——'
+                       '海耶斯《黄仁勋福音》里这会是他开始小仓买币的时点（背离越强下注越大）。')
+        else:
+            verdict = '目前没有挤压信号，储蓄与缓冲都正常，不需要动作。'
+    else:
+        verdict = 'SRF 数据缺失或过期，暂时无法判断——不亮绿灯是因为「没有证据」不等于「没有压力」。请看第九节。'
+
+    ctx = ''
+    div = [r for r in (result.get('rules') or []) if r.get('id') == 'DIVERGENCE']
+    if div:
+        ctx += ('<div class="stale" style="margin-top:12px">📈 背离信号：%s —— '
+                '按海耶斯 12-02《黄仁勋福音》，他现在会开始小仓买币，背离越强下注越大。'
+                '</div>' % H.escape(div[0]['text']))
+    if m.get('buffer_thin'):
+        ctx = ('<p class="src">背景：准备金 %s、RRP %s——缓冲已经耗尽；'
+               '资金事件一旦出现，联储没有别的工具可用。</p>'
+               % (wan(m.get('reserves')), yi(m.get('rrp'))))
+    return """
+<div class="summary">
+<div class="tag">结论</div>
+<p><b>%s</b></p>
+<p class="src">关键读数：%s。判断依据：SRF 放量 / 利差走阔 / 持续挤压 / 纳指逼宫，任一发生即亮黄灯；「短债周增 ≥ %s」才亮红灯。
+准备金与 RRP 作为<b>背景</b>（缓冲是否耗尽），单独见底不亮灯——因为 RRP 见底是结构性的，
+拿它当触发条件会让灯永远停在黄。数据全部来自纽约联储与美联储官方公开接口，
+免密钥、可复现。资产价格：币安/Kraken/Coinbase 三路自动切换；黄金优先 Yahoo GC=F，失败退 PAXG。</p>
+</div>%s""" % (verdict, fact, yi(cfg['bills_purchase_wow']), ctx)
+
+
+GLOSSARY = """
+<h3>缩写小抄（页面上所有英文，都在这一张表里）</h3>
+<table>
+<tr><th>缩写</th><th>全称</th><th>大白话</th></tr>
+<tr><td>SRF</td><td>Standing Repo Facility 常备回购便利</td><td>美联储的「应急借钱窗口」：拿国债抵押随时借隔夜钱，利息是天花板价。数字变大 = 有人正常渠道借不到钱了</td></tr>
+<tr><td>SOFR</td><td>Secured Overnight Financing Rate 担保隔夜融资利率</td><td>市场里用国债抵押借钱的实际利率，纽约联储每天发布。钱紧它就涨</td></tr>
+<tr><td>IORB</td><td>Interest on Reserve Balances 准备金利率</td><td>银行把钱存在美联储，美联储付它的利息</td></tr>
+<tr><td>EFFR / OBFR</td><td>有效联邦基金利率 / 隔夜银行融资利率</td><td>银行之间无抵押互相借钱的利率（EFFR 是主口径，OBFR 口径更全）</td></tr>
+<tr><td>RRP</td><td>Overnight Reverse Repo 隔夜逆回购</td><td>钱多的机构（货币基金）把钱存美联储吃利息。这个余额 = 系统里「闲钱的停车场」，抽干 = 没缓冲了</td></tr>
+<tr><td>TGA</td><td>Treasury General Account 财政部一般账户</td><td>财政部在美联储的「钱包」。钱流进 TGA = 从银行体系抽水，市场变紧</td></tr>
+<tr><td>bills / 短债</td><td>Treasury Bills</td><td>一年以内到期的美国国债。美联储买它 = 给银行系统发钱（海耶斯盯的放水动作）</td></tr>
+<tr><td>SOMA</td><td>System Open Market Account 系统公开市场账户</td><td>美联储持有的国债和房贷债组合。它的 bills 存量每周更新</td></tr>
+<tr><td>H.4.1</td><td>美联储资产负债表周报</td><td>每周四发布，报告截止周三的准备金、TGA 等数字</td></tr>
+<tr><td>RMP</td><td>Reserve Management Purchases 储备管理购买</td><td>美联储官方术语里的「买短债」。海耶斯说这就是换了个名字的放水</td></tr>
+<tr><td>FOMC</td><td>联邦公开市场委员会</td><td>美联储里管利率的一帮人，每年开 8 次会定利息</td></tr>
+<tr><td>NDX / 纳指100</td><td>Nasdaq-100 指数</td><td>美国最大的 100 家科技公司股票指数，海耶斯的「逼宫线」就画在它身上</td></tr>
+<tr><td>bp</td><td>basis point 基点</td><td>0.01%，10bp = 0.1%。利率类数字都用它，因为变化很小</td></tr>
+<tr><td>GC=F</td><td>COMEX 黄金期货</td><td>纽约商品交易所的黄金价格（黄金卡的数据源之一）</td></tr>
+<tr><td>PAXG</td><td>Paxos Gold 链上黄金</td><td>1 枚 ≈ 1 盎司黄金的代币，在币安/Kraken/Coinbase 都有交易。雅虎行情被限流时拿它当金价备胎</td></tr>
+<tr><td>DFII10</td><td>10 年期实际利率</td><td>扣掉通胀后的 10 年国债利率。它上涨 = 黄金跌（金价的天敌）</td></tr>
+<tr><td>DTWEXBGS</td><td>美元贸易加权指数</td><td>美元对一篮子货币的强弱。美元强 = 全球流动性紧</td></tr>
+<tr><td>Bark</td><td>Bark 推送服务</td><td>把通知推到手机 App 的免费通道（X 监控预留了，本页暂未启用）</td></tr>
+</table>
+"""
+
+
+def help_block(m, cfg):
+    """页面最下方给小白看的科普（当前值动态填入；文案直白但不删内容）"""
+    def now(v, fmt):
+        return ('现在：<b>%s</b>' % fmt) if v is not None else '现在：<b>—</b>'
+
+    spread = m.get('spread_bp')
+    rs = m.get('reserves')
+    rrp = m.get('rrp')
+    bw = m.get('bills_wow')
+
+    rows = [
+        ('SRF 近 %d 日峰值' % int(cfg.get('srf_window', 5)),
+         '这几天最多有多少钱，是银行「实在借不到、只能找美联储」借的',
+         '几十亿以内', '≥ %s' % yi(cfg['srf_stress_abs']),
+         now(m.get('srf_max'), yi(m.get('srf_max')))),
+        ('SOFR − IORB',
+         '市场借钱利息，比「把钱存美联储」的利息贵多少',
+         '0 ~ 5bp', '≥ %.0fbp' % cfg['spread_stress_bp'],
+         now(spread, '%s bp' % bp(spread))),
+        ('准备金',
+         '银行存在美联储的现金（系统的水位）',
+         '高于 %s' % wan(cfg['reserves_low']),
+         '&lt; %s 算见底（要同时 RRP 也低于 %s 才计入背景）' % (wan(cfg['reserves_low']), yi(cfg['rrp_low'])),
+         now(rs, wan(rs))),
+        ('RRP',
+         '闲钱的停车场，钱紧的时候它先被抽干',
+         '几千亿', '&lt; %s = 停车场空了' % yi(cfg['rrp_low']),
+         now(rrp, yi(rrp))),
+        ('SOMA 短债周增',
+         '美联储手里的短期国债，一周多了多少',
+         '基本不动', '一周 +%s = 在买' % yi(cfg['bills_purchase_wow']),
+         now(bw, syi(bw))),
+    ]
+    trs = ''.join('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+                  % (a, b, c, d, e) for a, b, c, d, e in rows)
+
+    fd = m.get('fomc_days')
+    if fd is None:
+        sched = '12 月 FOMC 临近。他的剧本：先加息 → 股市逼宫 → 明年放水。<b>先苦后甜</b>，苦的阶段黄灯还会加深。'
+    elif fd >= 0:
+        sched = ('12 月 FOMC %d 天后开（北京 12/10 凌晨 3 点出决议），市场赌 +25bp 加息。'
+                 '他的剧本：先加息 → 股市逼宫 → 明年放水。<b>先苦后甜</b>，苦的阶段黄灯还会加深。' % fd)
+    else:
+        sched = ('12 月 FOMC 已开完。接下来盯每个周四的 H.4.1：联储有没有真的开始买短债。'
+                 '他的剧本后半段：先加息 → 股市逼宫 → 明年放水。')
+
+    return """
+<div class="help">
+<h3>一句话版本</h3>
+<p>说白了，这页只等一件事：<b>银行系统里的钱，紧到美联储必须自己下场买国债</b>。在那之前，看戏；到了那步，才是真的放水。</p>
+
+<h3>海耶斯在等什么（三步）</h3>
+<p><b>第一步，钱在哪。</b>银行之间天天互相借钱，抵押物是国债。系统里的现金，主要是银行存在美联储的「准备金」。
+准备金多 = 钱松；少 = 钱紧。</p>
+<p><b>第二步，SRF 是应急窗口。</b>市场上借不到钱的人，才去美联储这个窗口借，利息是天花板价（设在目标区间上沿）。
+所以这个数字变大，意思是「今天有一批人，正常渠道借不到钱了」。但注意：这只是过桥，第二天就还，<b>不是放水</b>。</p>
+<p><b>第三步，真放水 = 买国债。</b>窗口老被挤爆，说明系统里是真没钱了。这时候美联储只能亲自下场买国债（RMP），
+把现金塞回银行。海耶斯说：到那一步，黄金先涨，然后是币和股票。</p>
+
+<h3>五个数字，各看什么</h3>
+<table>
+<tr><th>指标</th><th>它是什么</th><th>平时</th><th>出问题</th><th>当前</th></tr>
+%s
+</table>
+
+<p class="q">表里还有 <b>TGA</b>：财政部在美联储的账户。钱流进 TGA = 从银行体系抽水。它不参与判灯，只当参考。</p>
+
+<h3>灯怎么读</h3>
+<p><span class="badge b-grn" style="margin-left:0">绿</span>
+没事。但注意：灰色「缓冲见底」标签可能还挂着——枪已上膛，只是没开枪。</p>
+<p><span class="badge b-ylw" style="margin-left:0">黄 · 挤压/逼宫</span>
+出事了：窗口被挤爆、借钱利息反常、或者纳指跌破逼宫线，三种里任何一种，但美联储还没动手。
+<b>这个阶段最要盯</b>，因为下一步就是它认怂买债。</p>
+<p><span class="badge b-red" style="margin-left:0">红 · 疑似买债</span>
+短债周增过线，美联储疑似开始买债。说「疑似」，因为周增还混着到期再投资，要等官方公告确认。
+海耶斯把这步叫底部信号，但本页回测显示：买债后 60 天金和币中位收益是负的。</p>
+<p><span class="badge b-gry" style="margin-left:0">灰 · 没数据</span>
+别当没事。没证据 ≠ 没压力，去看第九节数据源健康。</p>
+
+<h3>三个坑，别踩</h3>
+<p>1. <b>SRF 数字大 ≠ 放水。</b>那是过桥钱，第二天就还。放水的唯一证据：美联储开始买债。</p>
+<p>2. <b>降息 ≠ 放水。</b>降息是钱变便宜；买债才是钱变多。这两件事经常差好几个月。</p>
+<p>3. <b>红灯 ≠ 明天就涨。</b>它只是「条件成立」。海耶斯自己说的是金和币先动、股票最后，是底部标志，不是立刻涨。
+而且本页回测不支持「买债后 60 日必涨」。</p>
+
+<h3>海耶斯 12-02 新文《黄仁勋福音》补了什么</h3>
+<p><b>一句话：</b>Nvidia 就是 AI 圈的央行——它卖显卡赚的钱，又借回给客户买显卡，等于自己印信用。
+政治上断了它卖给中国这条路之后，这台印钞机停了，AI 的信贷泡泡就要爆。</p>
+<p><b>逼宫线：</b>他的原话是「纳指不跌破 3 月低点，美联储不会慌」。本页拿现价跟 2026 年 3 月低点比，跌破就亮「逼宫」。</p>
+<p><b>买入信号（背离）：</b>金或币在涨、纳指在跌或不动 = 印钞行情比股票先启动。这时他开始小仓位买币，
+差得越大下注越狠；没出现就等。本页做成绿色「信号」标签——<b>但回测显示这条短线不灵</b>
+（20 日约等于抛硬币，60 日才转正），别当短线信号卖。</p>
+<p><b>顺序：</b>顶和底都是金先动、币跟上、纳指最后。上面三张资产卡就是按这个顺序排的。</p>
+<p><b>近期日程：</b>%s</p>
+%s</div>""" % (trs, sched, GLOSSARY)
+
+
+def usage_block(m, cfg):
+    fd = m.get('fomc_days')
+    if fd is None:
+        sched = '12/8-9 FOMC（北京 12/10 凌晨 3 点出决议，市场赌 +25bp）。'
+    elif fd >= 0:
+        sched = '12/8-9 FOMC（北京 12/10 凌晨 3 点出决议，市场赌 +25bp，还剩 %d 天）。' % fd
+    else:
+        sched = '12 月 FOMC 已开完；接下来每个周四看 H.4.1，看联储有没有动资产负债表。'
+    return """
+<div class="help">
+<p><b>打开方式：</b>双击桌面「美元流动性监控」。页面开着自己每 5 分钟刷一次，不用手动按刷新。</p>
+<p><b>数据几点更新：</b>SRF 每晚北京 21:30 左右出（夏令时 20:30）；SOFR 第二天早上出；
+准备金 / TGA / 短债每周四出。脚本每 30 分钟拉一次，页面每 5 分钟跳一次，所以最坏等 35 分钟。</p>
+<p><b>什么时候会响：</b>只有状态灯变了、或者冒出一条新规则时才弹通知。平时一声不响；响了=有事。</p>
+<p><b>近期日程：</b>%s</p>
+<p><b>想调松紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的项。下面就是当前默认值，
+单位是美元 / bp，改完下一轮自动生效：</p>
+<pre style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;overflow:auto">{
+  "srf_stress_abs": 20000000000,
+  "spread_stress_bp": 10,
+  "bills_purchase_wow": 15000000000
+}</pre>
+<p><b>想手动跑一次：</b><code>python3 ~/.xwatch/liq/liqmon.py</code>（加 <code>--dry</code> 只打印不动文件；加 <code>--offline</code> 不联网走缓存）</p>
+<p><b>想停 / 恢复：</b>停 <code>launchctl bootout gui/$(id -u)/com.user.liqmon</code>；
+恢复 <code>launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.user.liqmon.plist</code></p>
+<p><b>页面不更新 / 卡住：</b>看 <code>~/.xwatch/liq/liq.log</code> 和 <code>liq.err</code>。
+顶部出黄条 = 超过 5 天没新数据，通常只是电脑一直没开机；出「没有网络」横幅 = 本轮离线走了缓存，网好了自动恢复。</p>
+</div>""" % sched
+
+
+def limits_block():
+    return """
+<div class="limits">
+<dl>
+<dt>1. SOFR 比 SRF 晚一个交易日发布</dt>
+<dd>所以页面最新一行往往只有 SRF、没有 SOFR 和利差。这是发布节奏，不是抓取失败；
+想看当天利差，等下一个交易日。</dd>
+
+<dt>2. 周度数据是周三快照，会漏掉月末/季末当天的尖峰</dt>
+<dd>H.4.1 每周三收盘统计、周四发布。像 11/30（周一）这种月末资金压力峰值，如果不在周三，
+就不会出现在任何一张周度表里。另外 bills 是持仓存量，「周增」只是近似买入量，
+还混着到期与再投资，不能 100% 等同于「联储买了多少」。</dd>
+
+<dt>3. 金/币只能看「相对强弱」，证不了因果和先后</dt>
+<dd>海耶斯原话是「真到那一步，黄金先动」。本页现在有金/币行情（GC=F 或 PAXG、BTC），
+能算 20 日涨幅谁更强，但<b>无法证明是 RMP 导致的</b>——金涨也可能来自央行购金、实际利率下行或避险。
+两周内同涨同跌很常见，「金先动」在日频数据上很难与噪音区分。</dd>
+
+<dt>4. 只回答「条件是否成立」，不预测价格</dt>
+<dd>红灯 = 美联储确实在买短债，不等于立刻上涨；绿灯也不代表安全。
+所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>
+</dl>
+</div>"""
+
+
+def method_block(cfg):
+    return """
+<div class="help">
+<p><b>问题：</b>美元体系的流动性是否已经到了「美联储必须重新买债」的程度？如果是，按历史剧本，
+风险资产（尤其黄金）通常在这之后见底。</p>
+<p><b>推理链：</b>SRF 使用量上升（银行在私人市场借不到钱）→ 联储临时接盘 →
+准备金与 RRP 缓冲耗尽 → 联储被迫通过 RMP 购买短期国债（名义上是「储备管理」，实际是扩表）→
+黄金先动、风险资产后动。</p>
+<p><b>数据：</b>SRF 每日操作结果、SOFR/EFFR/OBFR、SOMA 持仓来自纽约联储 Markets Data API；
+IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官方公开数据，无需密钥。</p>
+<p><b>方法：</b>把推理拆成 5 条触发规则（SRF、利差、持续挤压、买短债、逼宫线）
++ 1 条背离信号 + 1 条背景规则（缓冲是否耗尽）（阈值见下），每 30 分钟跑一次，只在状态灯变化或
+新规则出现时通知。数据层做过对账：按日汇总 SRF 操作金额，2026-12-01 得 34.010 十亿美元
+（340.1 亿）、近 12 个月峰值 2025-12-31 得 74.600 十亿美元（746.0 亿），与公开图表逐位一致。</p>
+<p><b>出处：</b>Arthur Hayes，2026-12-02：
+<a href="https://x.com/CryptoHayes/status/2127976397448917478">x.com/CryptoHayes/status/2127976397448917478</a>
+（原文：SRF 用量飙升 → 上次之后联储用 RMP 撒钱 → 盯 12 月中旬是否恢复买短债 → 那可能是市场底 →
+黄金应先动）。</p>
+<p><b>出处二：</b>Arthur Hayes，2026-12-02《The Gospel According to Huang》（黄仁勋福音）：
+Nvidia 是 AI 的央行，Jensen 被“拿下”后其信用扩张停止 → 纳指暴跌是联储出手的前提 →
+「金/币涨、纳指跌」的背离是提前进场信号 → 目标仍是联储恢复 RMP。
+<a href="https://cryptohayes.substack.com/p/the-gospel-according-to-huang">原文</a>。</p>
+<p><b>阈值：</b>SRF 近 5 日峰值 ≥ %s；SOFR−IORB ≥ %.0fbp；准备金 &lt; %s 且 RRP &lt; %s；
+短债周增 ≥ %s；SRF 连续 %d 个交易日超线；纳指 ≤ 2026-03 低点 = 逼宫；
+背离信号 = 金/币 20 日 ≥ +%.0f%% 且纳指 20 日 ≤ %.0f%%。</p>
+<p class="q">局限：周度数据是周三快照，月末当天的尖峰可能漏掉；SOFR 比 SRF 晚一个交易日发布；
+本页不预测价格，只回答「条件是否成立」。</p>
+</div>""" % (yi(cfg['srf_stress_abs']), cfg['spread_stress_bp'], wan(cfg['reserves_low']),
+             yi(cfg['rrp_low']), yi(cfg['bills_purchase_wow']), int(cfg['stress_persist_days']),
+             cfg['diverge_gold_pct'], cfg['diverge_ndx_pct'])
+
+
+def health_block(m, state, result):
+    ok = m.get('sources_ok') or []
+    err = m.get('errors') or []
+    last = state.get('last_run') or '—'
+    streak = int(state.get('fail_streak') or 0)
+    ok_txt = '、'.join(ok) if ok else '无'
+    if m.get('offline'):
+        ok_txt = '（离线，未联网）'
+        err_txt = '<span class="bad">离线：本轮走缓存</span>'
+    elif err:
+        err_txt = '<span class="bad">%s</span>' % H.escape('；'.join(err))[:600]
+    else:
+        err_txt = '<span class="ok2">无</span>'
+    stale_note = ''
+    if m.get('weekly_stale'):
+        stale_note = ('<p class="bad">⚠️ 周度数据（准备金 / 短债）超过 21 天没更新，'
+                      '本次不参与判断。</p>')
+    return """
+<div class="help">
+<p>上次运行：<b>%s</b> <span class="q">（北京时间）</span>　连续异常轮数：<b class="%s">%d</b></p>
+<p>正常的数据源：%s</p>
+<p>失败的数据源：%s</p>
+%s<p class="q">失败只会影响对应指标（页面会显示「—」），不会影响其他数据，也不会让整轮不跑。
+连续 3 轮出错会额外弹一条通知。</p>
+</div>""" % (H.escape(last), 'bad' if streak else 'ok2', streak,
+             H.escape(ok_txt), err_txt, stale_note)

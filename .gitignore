@@ -1,0 +1,17 @@
+# 运行数据（不进仓库）
+liq-series.json
+liq-state.json
+liq-config.json
+liq-history.html
+liq-backtest.html
+liq.log
+liq.log.*
+liq.out
+liq.err
+liq.out.*
+.liq.lock
+.heartbeat
+*.pdf
+*.tmp
+__pycache__/
+.DS_Store

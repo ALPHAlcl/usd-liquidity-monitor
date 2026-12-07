@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""页面一致性检查（自查工具）：页面上的数字/文案必须能对上 config 和重新计算的结果。
+
+用法：
+  python3 liqcheck.py           检查刚生成的 liq-history.html（有网络时连 config/series 一起查）
+  python3 liqcheck.py --render  先重画页面再检查（离线用缓存）
+
+退出码：0=全部通过；1=有 FAIL。
+"""
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import liqmon                      # noqa: E402
+
+HERE = liqmon.DIR
+PAGE = os.path.join(HERE, 'liq-history.html')
+
+# 曾经出现过、但已经过时/错误的句子，页面上绝不能再有
+STALE_PHRASES = [
+    '还没有黄金/比特币的价格确认',      # 局限 3 的旧标题（已改为"证不了因果"）
+    '本页目前只监控流动性条件，不监控资产价格',
+    'RMP 购买短期国债（真放水）',        # 定性错误，已改"名义储备管理，实质扩表"
+    '海耶斯绿灯',                        # 红灯叫绿灯，自相矛盾
+    '**',                               # markdown 泄漏
+    'None 亿', 'None 万亿', 'None bp',   # 未格式化的 None
+    '%s',                               # 未填充的占位符
+    '34.010 亿×10',                     # 单位写错的老句子
+]
+
+REQUIRED = [
+    '美元流动性监控', '结论', 'SRF 近', 'SOFR − IORB', '准备金',
+    '数据源健康', '已知局限', '方法与出处', '黄仁勋福音', '背离', '看规则回测', '缩写小抄',
+    '0 token', '回测', 'FOMC',
+]
+
+
+def text_of(path):
+    import html as H
+    h = open(path, encoding='utf-8').read()
+    h = re.sub(r'<script.*?</script>|<style.*?</style>', '', h, flags=re.S)
+    h = re.sub(r'<[^>]+>', ' ', h)
+    return H.unescape(re.sub(r'\s+', ' ', h))
+
+
+def main(argv):
+    fails = []
+    render = '--render' in argv
+
+    if render or not os.path.exists(PAGE):
+        series = liqmon.load_json(liqmon.SERIES, liqmon.empty_series())
+        state = liqmon.load_json(liqmon.STATE, {})
+        result = liqmon.evaluate(series, liqmon.DEFAULTS)
+        from liqpage import render as render_page
+        liqmon.write_text_atomic(PAGE, render_page(series, state, liqmon.DEFAULTS, result))
+        print('[render] 已重画页面')
+
+    if not os.path.exists(PAGE):
+        print('FAIL 页面不存在：%s' % PAGE)
+        return 1
+
+    t = text_of(PAGE)
+    cfg = liqmon.load_config()
+    series = liqmon.load_json(liqmon.SERIES, liqmon.empty_series())
+    state = liqmon.load_json(liqmon.STATE, {})
+    result = liqmon.evaluate(series, cfg)
+    m = result['metrics']
+
+    def check(name, cond, note=''):
+        print(('PASS' if cond else 'FAIL') + ' ' + name + ('  ' + note if note and not cond else ''))
+        if not cond:
+            fails.append(name)
+
+    # 1) 过时句子
+    for ph in STALE_PHRASES:
+        check('无过时句子：' + ph[:20], ph not in t)
+
+    # 2) 必备章节
+    for kw in REQUIRED:
+        check('必备：' + kw, kw in t)
+
+    # 3) 页面数字 = 重算结果（与页面同一套格式化函数）
+    def yi(v):
+        return '%.0f 亿' % (v / 1e8) if v is not None else None
+
+    def wan(v):
+        return '%.2f 万亿' % (v / 1e12) if v is not None else None
+
+    def bp(v):
+        return ('%+.1f' % v) if v is not None else None
+
+    pairs = []
+    if m.get('srf_max') is not None:
+        pairs.append(('SRF 峰值', yi(m['srf_max'])))
+    if m.get('spread_bp') is not None:
+        pairs.append(('利差', bp(m['spread_bp']) + ' bp'))
+    if m.get('bills_wow') is not None:
+        pairs.append(('短债周增', ('%+.0f 亿' % (m['bills_wow'] / 1e8))))
+    if m.get('reserves') is not None:
+        pairs.append(('准备金', wan(m['reserves'])))
+    if m.get('ndx_px') is not None:
+        pairs.append(('纳指点位', '%.0f' % m['ndx_px']))
+    for name, val in pairs:
+        check('数字可追溯：%s=%s' % (name, val), val in t)
+
+    # 4) 阈值必须等于 config（页面是 cfg 生成的，这里反向校验）
+    check('阈值一致：SRF', yi(cfg['srf_stress_abs']) in t)
+    check('阈值一致：短债', yi(cfg['bills_purchase_wow']) in t)
+    check('阈值一致：准备金', wan(cfg['reserves_low']) in t)
+    check('阈值一致：RRP', yi(cfg['rrp_low']) in t)
+    check('阈值一致：利差', '%.0fbp' % cfg['spread_stress_bp'] in t)
+    check('阈值一致：背离', '+%.0f%%' % cfg['diverge_gold_pct'] in t)
+
+    # 4.5) 回测页：存在、有过结论段、不能超过 45 天没更新
+    bt = os.path.join(HERE, 'liq-backtest.html')
+    check('回测页存在', os.path.exists(bt))
+    if os.path.exists(bt):
+        btxt = text_of(bt)
+        check('回测页有结论段', '结论（先说答案' in btxt)
+        age_days = (time.time() - os.path.getmtime(bt)) / 86400
+        check('回测页未过期(<45天)', age_days < 45, '%.0f 天前' % age_days)
+
+    # 5) 状态灯文案
+    light = result['light']
+    light_txt = {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
+                 'red': '买短债已启动', 'grey': '数据不足'}.get(light, '')
+    if light_txt:
+        check('状态灯文案：' + light_txt, light_txt in t)
+
+    # 6) 规则文案与页面对应
+    for r in result['rules']:
+        frag = r['text'][:18]
+        check('规则上屏：' + frag, frag in t)
+
+    print('\nFAIL %d 项' % len(fails))
+    return 1 if fails else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

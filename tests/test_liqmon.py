@@ -1,0 +1,588 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""liqmon / liqpage 单元测试（纯离线，不发请求）
+
+跑：python3 tests/test_liqmon.py
+"""
+import os
+import sys
+import unittest
+from datetime import datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import liqmon                      # noqa: E402
+import liqpage                     # noqa: E402
+
+
+class TestSrfAggregate(unittest.TestCase):
+    def test_multiple_ops_same_day(self):
+        srf = {
+            '2026-12-01': {'srf': 34.010e9, 'srf_ex_sve': 34.009e9, 'ops': 2},
+        }
+        self.assertAlmostEqual(srf['2026-12-01']['srf'] / 1e9, 34.010, places=3)
+
+    def test_sve_excluded_in_ex_field(self):
+        # 形状与 fetch_srf 的累加逻辑一致
+        ops = [
+            {'operationDate': '2026-12-01', 'operationType': 'Repo', 'totalAmtAccepted': 34.009e9, 'note': ''},
+            {'operationDate': '2026-12-01', 'operationType': 'Repo', 'totalAmtAccepted': 0.1e9,
+             'note': 'This operation is a Small Value Exercise (SVE)'},
+            {'operationDate': '2026-12-01', 'operationType': 'Reverse Repo', 'totalAmtAccepted': 999e9, 'note': ''},
+        ]
+        agg = {}
+        for o in ops:
+            if o['operationType'] != 'Repo':
+                continue
+            day = o['operationDate']
+            rec = agg.setdefault(day, {'srf': 0.0, 'srf_ex_sve': 0.0, 'ops': 0})
+            rec['srf'] += o['totalAmtAccepted']
+            if 'small value exercise' not in o['note'].lower():
+                rec['srf_ex_sve'] += o['totalAmtAccepted']
+            rec['ops'] += 1
+        self.assertAlmostEqual(agg['2026-12-01']['srf'] / 1e9, 34.109, places=3)
+        self.assertAlmostEqual(agg['2026-12-01']['srf_ex_sve'] / 1e9, 34.009, places=3)
+        self.assertEqual(agg['2026-12-01']['ops'], 2)
+
+
+class TestPercentile(unittest.TestCase):
+    def test_basic(self):
+        vals = list(range(101))          # 0..100
+        self.assertAlmostEqual(liqmon.percentile(vals, 0.9), 90.0)
+        self.assertAlmostEqual(liqmon.percentile(vals, 0.5), 50.0)
+
+    def test_single_and_empty(self):
+        self.assertEqual(liqmon.percentile([7], 0.9), 7)
+        self.assertIsNone(liqmon.percentile([], 0.9))
+
+    def test_interpolates(self):
+        self.assertAlmostEqual(liqmon.percentile([0, 10], 0.5), 5.0)
+
+
+def make_series(**kw):
+    daily = {
+        '2026-11-25': {'srf': 2e9, 'sofr': 3.95, 'iorb': 3.90, 'rrp': 1e9},
+        '2026-11-27': {'srf': 23.15e9, 'sofr': 3.98, 'iorb': 3.90, 'rrp': 1e9},
+        '2026-11-30': {'srf': 41.7e9, 'sofr': 4.03, 'iorb': 3.90, 'rrp': 0.8e9},
+        '2026-12-01': {'srf': 34.01e9, 'sofr': 4.02, 'iorb': 3.90, 'rrp': 0.6e9},
+        '2026-12-02': {'srf': 2.6e9, 'sofr': 4.02, 'iorb': 3.90, 'rrp': 0.57e9},
+    }
+    weekly = {
+        '2026-11-18': {'reserves': 2.9797e12, 'tga': 0.9166e12, 'bills': 585e9, 'soma_total': 6.3e12},
+        '2026-11-25': {'reserves': 2.9637e12, 'tga': 0.9020e12, 'bills': 590.3e9, 'soma_total': 6.356e12},
+    }
+    daily.update(kw.pop('daily', {}))
+    weekly.update(kw.pop('weekly', {}))
+    return {'daily': daily, 'weekly': weekly}
+
+
+CFG = dict(liqmon.DEFAULTS)
+
+
+class TestEvaluate(unittest.TestCase):
+    def test_yellow_when_spread_and_buffer(self):
+        r = liqmon.evaluate(make_series(), CFG)
+        ids = [x['id'] for x in r['rules']]
+        self.assertIn('SPREAD_STRESS', ids)
+        self.assertIn('BUFFER_THIN', ids)
+        self.assertEqual(r['light'], 'yellow')
+        self.assertAlmostEqual(r['metrics']['spread_bp'], 12.0)
+        self.assertAlmostEqual(r['metrics']['bills_wow'] / 1e9, 5.3, places=1)
+
+    def test_green_when_calm(self):
+        s = make_series()
+        for d in s['daily'].values():
+            d['srf'] = 0.0
+            d['sofr'] = 3.85
+        s['weekly']['2026-11-25']['reserves'] = 3.3e12
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['light'], 'green')
+        # 允许 info 级（缓冲背景 / FOMC 提醒），但不能有 warn / trigger
+        self.assertEqual([x for x in r['rules'] if x['level'] in ('warn', 'trigger')], [])
+
+    def test_red_when_bills_purchase(self):
+        s = make_series()
+        s['weekly']['2026-11-25']['bills'] = 620e9      # 周增 350 亿
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['light'], 'red')
+        self.assertIn('BILLS_PURCHASE', [x['id'] for x in r['rules']])
+
+    def test_spread_alone_still_yellow(self):
+        # SRF 抓不到，但利差 +12bp 是真的信号 → 黄灯，而不是灰灯
+        s = {'daily': {'2026-12-02': {'sofr': 4.02, 'iorb': 3.90}}, 'weekly': {}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['light'], 'yellow')
+        self.assertIsNone(r['metrics']['srf'])
+
+    def test_grey_when_nothing(self):
+        s = {'daily': {'2026-12-02': {'sofr': 3.85, 'iorb': 3.90}}, 'weekly': {}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['light'], 'grey')
+
+    def test_low_percentile_not_alerted(self):
+        # 历史大多为 0，90 分位很低；整个窗口都只有 26 亿不应误报（有 50 亿下限）
+        s = make_series()
+        for d in s['daily']:
+            s['daily'][d]['srf'] = 2.6e9
+        r = liqmon.evaluate(s, CFG)
+        self.assertNotIn('SRF_STRESS', [x['id'] for x in r['rules']])
+
+    def test_buffer_alone_is_not_an_event(self):
+        # 只有缓冲见底（没有 SRF 放量、没有利差）→ 应该是绿灯，缓冲只作背景
+        s = make_series()
+        for d in s['daily'].values():
+            d['srf'] = 0.5e9
+            d['sofr'] = 3.88
+        s['weekly']['2026-11-25']['bills'] = 586e9   # 周增 10 亿，不触发
+        r = liqmon.evaluate(s, CFG)
+        ids = {x['id']: x['level'] for x in r['rules']}
+        self.assertEqual(r['light'], 'green')
+        self.assertEqual(ids.get('BUFFER_THIN'), 'info')
+        self.assertTrue(r['metrics']['buffer_thin'])
+
+    def test_persist_rule(self):
+        s = make_series()
+        for d in ('2026-11-27', '2026-11-30', '2026-12-01', '2026-12-02'):
+            s['daily'][d]['srf'] = 25e9
+        r = liqmon.evaluate(s, CFG)
+        self.assertIn('STRESS_PERSIST', [x['id'] for x in r['rules']])
+
+
+class TestNotifyDedupe(unittest.TestCase):
+    def setUp(self):
+        self.result = liqmon.evaluate(make_series(), CFG)
+
+    def test_first_run_notifies(self):
+        ok, why, new = liqmon.should_notify({}, self.result)
+        self.assertTrue(ok)
+        self.assertIn('首次运行', why)
+
+    def test_same_state_silent(self):
+        st = {'light': 'yellow', 'active_rules': [r['id'] for r in self.result['rules']]}
+        ok, _, _ = liqmon.should_notify(st, self.result)
+        self.assertFalse(ok)
+
+    def test_new_rule_notifies(self):
+        st = {'light': 'yellow', 'active_rules': ['SPREAD_STRESS']}
+        ok, why, new = liqmon.should_notify(st, self.result)
+        self.assertTrue(ok)
+        self.assertTrue(any(r['id'] == 'BUFFER_THIN' for r in new))
+
+
+class TestSrfStale(unittest.TestCase):
+    def test_stale_srf_blocks_green(self):
+        s = make_series()
+        old = {'2026-10-01': {'srf': 1e9}, '2026-10-02': {'srf': 1e9}}
+        s['daily'] = old
+        # 加一个新鲜的 SOFR 日期，让 data_date 往前走
+        s['daily']['2026-12-02'] = {'sofr': 3.85, 'iorb': 3.90, 'rrp': 1e9}
+        s['weekly'] = {'2026-11-25': {'reserves': 3.3e12, 'bills': 585e9}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertTrue(r['metrics']['srf_stale'])
+        self.assertEqual(r['light'], 'grey')
+
+    def test_stale_srf_keeps_yellow_when_spread_alerts(self):
+        s = make_series()
+        s['daily'] = {'2026-10-01': {'srf': 1e9},
+                      '2026-12-02': {'sofr': 4.05, 'iorb': 3.90, 'rrp': 1e9}}
+        s['weekly'] = {'2026-11-25': {'reserves': 3.3e12, 'bills': 585e9}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['light'], 'yellow')
+
+
+class TestSrfWindow(unittest.TestCase):
+    def test_spike_still_counts_after_it_drops(self):
+        # 三天前 417 亿、最新只有 26 亿 → 仍然应该报 SRF_STRESS（窗口内峰值）
+        r = liqmon.evaluate(make_series(), CFG)
+        self.assertIn('SRF_STRESS', [x['id'] for x in r['rules']])
+        self.assertAlmostEqual(r['metrics']['srf_max'] / 1e9, 41.7, places=1)
+        self.assertEqual(r['metrics']['srf_window'], 5)
+        self.assertAlmostEqual(r['metrics']['srf'] / 1e9, 2.6, places=1)
+
+    def test_window_one_would_miss(self):
+        cfg = dict(CFG, srf_window=1)
+        r = liqmon.evaluate(make_series(), cfg)
+        self.assertNotIn('SRF_STRESS', [x['id'] for x in r['rules']])
+
+
+class TestStaleness(unittest.TestCase):
+    def test_stale_weekly_blocks_buffer_rule(self):
+        s = make_series()
+        # 把周度数据整体挪到 40 天前 → 视为过期
+        old = {'2026-10-15': {'reserves': 2.96e12, 'tga': 0.9e12, 'bills': 590e9},
+               '2026-10-22': {'reserves': 2.96e12, 'tga': 0.9e12, 'bills': 600e9}}
+        s['weekly'] = old
+        r = liqmon.evaluate(s, CFG)
+        self.assertTrue(r['metrics']['weekly_stale'])
+        self.assertIsNone(r['metrics']['bills_wow'])
+        self.assertNotIn('BUFFER_THIN', [x['id'] for x in r['rules']])
+
+    def test_red_even_without_srf(self):
+        s = {'daily': {'2026-12-01': {'sofr': 4.02, 'iorb': 3.90}},
+             'weekly': {'2026-11-18': {'bills': 585e9}, '2026-11-25': {'bills': 620e9}}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['light'], 'red')
+        self.assertIn('BILLS_PURCHASE', [x['id'] for x in r['rules']])
+
+
+class TestRender(unittest.TestCase):
+    def test_no_markdown_leak(self):
+        result = liqmon.evaluate(make_series(), CFG)
+        html = liqpage.render(make_series(), {}, CFG, result)
+        self.assertNotIn('**', html)
+
+    def test_html_smoke(self):
+        result = liqmon.evaluate(make_series(), CFG)
+        html = liqpage.render(make_series(), {'fired': {'2026-12-02:BUFFER_THIN': 'x'}}, CFG, result)
+        for kw in ('美元流动性监控', 'SRF 每日用量', '逼宫', '2026-12-02', '</html>'):
+            self.assertIn(kw, html)
+        self.assertNotIn('%s', html)
+        self.assertNotIn('None', html)
+
+    def test_empty_series(self):
+        html = liqpage.render({}, {}, CFG, {'light': 'grey', 'rules': [], 'metrics': {}, 'data_date': None})
+        self.assertIn('数据不足', html)
+
+    def test_help_sections(self):
+        result = liqmon.evaluate(make_series(), CFG)
+        result['metrics']['sources_ok'] = ['srf']
+        result['metrics']['errors'] = []
+        html = liqpage.render(make_series(), {}, CFG, result)
+        for kw in ('看不懂？三分钟看完', '怎么用', '数据源健康', 'SRF 是应急窗口',
+                   'liq-config.json', '已知局限', 'SOFR 比 SRF 晚一个交易日', '相对强弱', '证不了因果'):
+            self.assertIn(kw, html)
+
+    def test_zero_threshold_no_crash(self):
+        cfg = dict(CFG, srf_stress_abs=0)
+        result = {'light': 'green', 'rules': [], 'metrics': {}, 'data_date': '2026-12-02'}
+        html = liqpage.render({'daily': {}, 'weekly': {}}, {}, cfg, result)
+        self.assertIn('美元流动性监控', html)
+
+    def test_escape(self):
+        r = {'light': 'yellow', 'data_date': '2026-12-02', 'metrics': {},
+             'rules': [{'id': 'X', 'level': 'warn', 'text': '<script>x</script>'}]}
+        html = liqpage.render({'daily': {}, 'weekly': {}}, {}, CFG, r)
+        self.assertNotIn('<script>x</script>', html)
+        self.assertIn('&lt;script&gt;', html)
+
+
+class TestUnits(unittest.TestCase):
+    def test_merge_units(self):
+        s = liqmon.empty_series()
+        liqmon.merge_series(s, {}, {}, {}, {}, {'2026-12-02': 3.90}, {'2026-12-02': 0.57},
+                            {'2026-11-25': 2963667}, {'2026-11-25': 902038},
+                            {'2026-11-25': {'bills': 5.859e11, 'total': 6.35e12}})
+        self.assertAlmostEqual(s['daily']['2026-12-02']['iorb'], 3.90)
+        self.assertAlmostEqual(s['daily']['2026-12-02']['rrp'] / 1e9, 0.57)
+        self.assertAlmostEqual(s['weekly']['2026-11-25']['reserves'] / 1e12, 2.963667, places=5)
+        self.assertAlmostEqual(s['weekly']['2026-11-25']['tga'] / 1e12, 0.902038, places=5)
+        self.assertAlmostEqual(s['weekly']['2026-11-25']['bills'] / 1e11, 5.859)
+
+    def test_prune(self):
+        s = {'daily': {'2001-01-01': {'srf': 1}, '2026-12-01': {'srf': 2}}, 'weekly': {}}
+        liqmon.prune(s)
+        self.assertNotIn('2001-01-01', s['daily'])
+
+
+class TestConfig(unittest.TestCase):
+    def test_defaults_and_override(self):
+        import json
+        import tempfile
+        cfg = liqmon.load_config()
+        self.assertEqual(cfg['srf_stress_abs'], 20e9)
+        path = os.path.join(tempfile.mkdtemp(), 'c.json')
+        with open(path, 'w') as f:
+            json.dump({'srf_stress_abs': 30e9, 'bogus': 1, 'notify': False}, f)
+        old = liqmon.CONFIG
+        try:
+            liqmon.CONFIG = path
+            cfg2 = liqmon.load_config()
+            self.assertEqual(cfg2['srf_stress_abs'], 30e9)
+            self.assertFalse(cfg2['notify'])
+            self.assertNotIn('bogus', cfg2)
+        finally:
+            liqmon.CONFIG = old
+
+
+class TestSpreadDate(unittest.TestCase):
+    def test_spread_uses_same_day(self):
+        s = {'daily': {'2026-12-01': {'sofr': 4.02, 'iorb': 3.90, 'srf': 1e9},
+                       '2026-12-02': {'sofr': 4.02, 'iorb': 3.95, 'srf': 1e9}},
+             'weekly': {}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['metrics']['spread_date'], '2026-12-02')
+        self.assertAlmostEqual(r['metrics']['spread_bp'], 7.0)
+
+    def test_spread_skips_day_without_pair(self):
+        s = {'daily': {'2026-12-01': {'sofr': 4.02, 'iorb': 3.90, 'srf': 1e9},
+                       '2026-12-02': {'iorb': 3.95, 'srf': 1e9}},
+             'weekly': {}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['metrics']['spread_date'], '2026-12-01')
+        self.assertAlmostEqual(r['metrics']['spread_bp'], 12.0)
+
+
+class TestBillsNormalize(unittest.TestCase):
+    def test_multi_week_gap_is_normalized(self):
+        s = {'daily': {'2026-11-25': {'srf': 1e9}},
+             'weekly': {'2026-11-04': {'bills': 500e9, 'soma_total': 6.3e12},
+                        '2026-11-25': {'bills': 540e9, 'soma_total': 6.35e12}}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['metrics']['bills_weeks'], 3)
+        self.assertAlmostEqual(r['metrics']['bills_wow'] / 1e9, 13.3, places=1)
+        self.assertNotIn('BILLS_PURCHASE', [x['id'] for x in r['rules']])
+
+    def test_multi_week_gap_still_triggers_when_fast(self):
+        s = {'daily': {'2026-11-25': {'srf': 1e9}},
+             'weekly': {'2026-11-04': {'bills': 500e9, 'soma_total': 6.3e12},
+                        '2026-11-25': {'bills': 590e9, 'soma_total': 6.35e12}}}
+        r = liqmon.evaluate(s, CFG)
+        self.assertIn('BILLS_PURCHASE', [x['id'] for x in r['rules']])
+        txt = [x['text'] for x in r['rules'] if x['id'] == 'BILLS_PURCHASE'][0]
+        self.assertIn('3 周折算', txt)
+
+
+class TestHuangRules(unittest.TestCase):
+    def _series(self, gold_px, ndx_px, srf=1e9):
+        from datetime import timedelta
+        base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        prices = {}
+        for i in range(25):
+            d = (base - timedelta(days=25 - i)).strftime('%Y-%m-%d')
+            prices[d] = {'gold': 100.0 * (gold_px / 100.0) ** (i / 24.0),
+                         'btc': 100.0, 'ndx': 100.0 * (ndx_px / 100.0) ** (i / 24.0)}
+        prices['2026-03-10'] = {'ndx': 50.0}       # 3 月低点参照（远低于现价，不污染 1 年高点）
+        return {'daily': {'2026-12-01': {'srf': srf, 'sofr': 3.85, 'iorb': 3.90}},
+                'weekly': {}, 'prices': prices}
+
+    def test_divergence_fires(self):
+        # 金 20 日约 +5%、纳指约 -2% → 背离
+        r = liqmon.evaluate(self._series(gold_px=105.0, ndx_px=98.0), CFG)
+        ids = [x['id'] for x in r['rules']]
+        self.assertIn('DIVERGENCE', ids)
+        d = [x for x in r['rules'] if x['id'] == 'DIVERGENCE'][0]
+        self.assertEqual(d['level'], 'signal')
+        # 信号级不改灯（无其他触发 → 绿）
+        self.assertEqual(r['light'], 'green')
+
+    def test_no_divergence_when_both_rise(self):
+        r = liqmon.evaluate(self._series(gold_px=105.0, ndx_px=104.0), CFG)
+        self.assertNotIn('DIVERGENCE', [x['id'] for x in r['rules']])
+
+    def test_eq_blood_fires(self):
+        # 纳指跌破 3 月低点：3 月参照 9000，今天 8800
+        s = self._series(gold_px=100.0, ndx_px=100.0)
+        s['prices']['2026-03-10'] = {'ndx': 9000.0}
+        s['prices']['2026-12-01'] = {'gold': 100.0, 'btc': 100.0, 'ndx': 8800.0}
+        r = liqmon.evaluate(s, CFG)
+        self.assertIn('EQ_BLOOD', [x['id'] for x in r['rules']])
+        self.assertEqual(r['light'], 'yellow')
+
+    def test_ndx_metrics(self):
+        r = liqmon.evaluate(self._series(gold_px=100.0, ndx_px=100.0), CFG)
+        m = r['metrics']
+        self.assertEqual(m['ndx_mar_low'], 50.0)
+        self.assertIn('fomc_days', m)
+
+
+class TestOffline(unittest.TestCase):
+    def test_network_ok_false_when_unreachable(self):
+        import urllib.error
+        orig = liqmon.urllib.request.urlopen
+        def boom(*a, **k):
+            raise urllib.error.URLError('no route')
+        liqmon.urllib.request.urlopen = boom
+        try:
+            self.assertFalse(liqmon.network_ok(timeout=1))
+        finally:
+            liqmon.urllib.request.urlopen = orig
+
+    def test_offline_flag_never_touches_network(self):
+        import io, contextlib
+        calls = [0]
+        orig = liqmon.http_get
+        def counted(*a, **k):
+            calls[0] += 1
+            return orig(*a, **k)
+        liqmon.http_get = counted
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                liqmon.main(['--offline', '--dry'])
+        finally:
+            liqmon.http_get = orig
+        self.assertEqual(calls[0], 0)
+
+    def test_offline_banner_in_page(self):
+        r = {'light': 'green', 'rules': [], 'data_date': '2026-12-02',
+             'metrics': {'offline': True}}
+        html = liqpage.render({'daily': {}, 'weekly': {}}, {}, CFG, r)
+        self.assertIn('没有网络', html)
+        self.assertIn('本轮走缓存', html)
+
+
+class TestPriceFallback(unittest.TestCase):
+    def test_parse_kraken(self):
+        d = {'result': {'XXBTZUSD': [[1734307200, '1', '2', '3', '106067.2', '5', '6', 7]]}}
+        out = liqmon.parse_kraken(d)
+        self.assertEqual(out['2024-12-16'], 106067.2)
+
+    def test_parse_coinbase(self):
+        d = [[1796515200, 100.0, 200.0, 50.0, 43998.47, 999.0]]
+        out = liqmon.parse_coinbase(d)
+        self.assertEqual(out['2026-12-06'], 43998.47)
+
+    def test_fetch_btc_falls_back_when_binance_dies(self):
+        # 模拟 Binance 抛 451、Kraken 成功
+        calls = []
+        orig = liqmon.get_json
+        def fake(url, *a, **k):
+            calls.append(url)
+            if 'binance' in url:
+                raise liqmon.urllib.error.HTTPError(url, 451, 'blocked', {}, None)
+            if 'kraken' in url:
+                rows = [[1734307200 + i * 86400, '1', '2', '3', '106067.2',
+                         '5', '6', 7] for i in range(40)]
+                return {'result': {'XXBTZUSD': rows}}
+            raise AssertionError('不该到这里')
+        liqmon.get_json = fake
+        try:
+            out = liqmon.fetch_btc()
+        finally:
+            liqmon.get_json = orig
+        self.assertEqual(len(out), 40)
+        self.assertEqual(calls[0].split('/')[2], 'api.binance.com')
+        self.assertEqual(calls[1].split('/')[2], 'api.kraken.com')
+
+
+class TestNotifyUrl(unittest.TestCase):
+    def test_page_url_has_scheme(self):
+        # 2026-12-07 用户反馈：点通知没反应——因为传了裸路径给 XNotify
+        u = liqmon.page_url()
+        self.assertTrue(u.startswith('file://'), u)
+        self.assertTrue(u.endswith('liq-history.html'), u)
+
+
+class TestLogRotation(unittest.TestCase):
+    def test_rotate_small_file_untouched(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        f = os.path.join(d, 'x.log')
+        open(f, 'w').write('hello')
+        liqmon.rotate(f, limit=1024)
+        self.assertTrue(os.path.exists(f))
+        self.assertFalse(os.path.exists(f + '.1'))
+
+    def test_rotate_big_file(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        f = os.path.join(d, 'x.log')
+        open(f, 'w').write('x' * 2000)
+        liqmon.rotate(f, limit=1024)
+        self.assertFalse(os.path.exists(f))
+        self.assertTrue(os.path.exists(f + '.1'))
+
+
+class TestBackfillSpan(unittest.TestCase):
+    def test_fresh_uses_45(self):
+        s = liqmon.empty_series()
+        s['daily'] = {datetime.now(timezone.utc).strftime('%Y-%m-%d'): {'srf': 1.0}}
+        self.assertEqual(liqmon.span_days(s), 45)
+
+    def test_week_off_uses_45(self):
+        s = liqmon.empty_series()
+        s['daily'] = {'2026-11-20': {'srf': 1.0}}
+        self.assertEqual(liqmon.span_days(s, False), 45)
+
+    def test_long_off_backfills_gap(self):
+        s = liqmon.empty_series()
+        s['daily'] = {'2026-09-01': {'srf': 1.0}}   # 约 3 个月前
+        span = liqmon.span_days(s, False)
+        self.assertGreater(span, 45)
+        self.assertLessEqual(span, 900)
+
+    def test_empty_series_backfills(self):
+        self.assertEqual(liqmon.span_days(liqmon.empty_series()), 400)
+
+
+class TestStaleUsesLatestNotPeak(unittest.TestCase):
+    """2026-12-05 半夜误报的回归测试：峰值日旧 ≠ 数据断流"""
+
+    def setUp(self):
+        from datetime import datetime, timedelta, timezone
+        self.today = datetime.now(timezone(timedelta(hours=8))).date()
+
+    def d(self, n):
+        from datetime import timedelta
+        return (self.today - timedelta(days=n)).strftime('%Y-%m-%d')
+
+    def _series(self, latest_n, peak_n, peak_val):
+        daily = {self.d(peak_n): {'srf': peak_val, 'sofr': 3.85, 'iorb': 3.90},
+                 self.d(latest_n): {'srf': 0.001e9, 'sofr': 3.85, 'iorb': 3.90}}
+        return {'daily': daily, 'weekly': {}}
+
+    def test_age_uses_latest_not_peak(self):
+        # 5 天前是大峰值，昨天还有微小数据 → 不算断流
+        s = self._series(latest_n=1, peak_n=5, peak_val=41.7e9)
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['metrics']['srf_max_date'], self.d(5))
+        self.assertEqual(r['metrics']['srf_latest'], self.d(1))
+        self.assertEqual(r['metrics']['srf_age'], 1)
+        ok, _ = liqmon.stale_alert({}, r, self.d(0))
+        self.assertFalse(ok)
+
+    def test_age_really_stale(self):
+        # 最近一条 SRF 是 4 天前 → 真断流
+        s = self._series(latest_n=4, peak_n=5, peak_val=41.7e9)
+        r = liqmon.evaluate(s, CFG)
+        self.assertEqual(r['metrics']['srf_age'], 4)
+        ok, msg = liqmon.stale_alert({}, r, self.d(0))
+        self.assertTrue(ok)
+        self.assertIn(self.d(4), msg)
+
+
+class TestStaleAlert(unittest.TestCase):
+    def _r(self, age, date='2026-11-20'):
+        return {'metrics': {'srf_age': age, 'srf_max_date': date}}
+
+    def test_alerts_after_three_days(self):
+        ok, msg = liqmon.stale_alert({}, self._r(4), '2026-12-03')
+        self.assertTrue(ok)
+        self.assertIn('4 天', msg)
+
+    def test_not_repeated_same_day(self):
+        st = {'last_stale_alert': '2026-12-03'}
+        ok, _ = liqmon.stale_alert(st, self._r(4), '2026-12-03')
+        self.assertFalse(ok)
+
+    def test_quiet_when_fresh(self):
+        ok, _ = liqmon.stale_alert({}, self._r(1), '2026-12-03')
+        self.assertFalse(ok)
+
+    def test_quiet_when_unknown(self):
+        ok, _ = liqmon.stale_alert({}, {'metrics': {}}, '2026-12-03')
+        self.assertFalse(ok)
+
+
+class TestBacktestHelpers(unittest.TestCase):
+    def setUp(self):
+        import liqbacktest as B
+        self.B = B
+        self.asset = {'2026-01-01': 100.0, '2026-01-02': 110.0,
+                      '2026-01-03': 121.0, '2026-01-04': 99.0}
+
+    def test_fwd_return(self):
+        self.assertAlmostEqual(self.B.fwd(self.asset, '2026-01-01', 1), 10.0)
+        self.assertAlmostEqual(self.B.fwd(self.asset, '2026-01-01', 2), 21.0)
+
+    def test_fwd_out_of_range(self):
+        self.assertIsNone(self.B.fwd(self.asset, '2026-01-03', 5))
+
+    def test_nearest(self):
+        self.assertEqual(self.B.nearest(self.asset, '2026-01-02'), 110.0)
+        self.assertEqual(self.B.nearest(self.asset, '2025-12-31'), None)
+        self.assertEqual(self.B.nearest(self.asset, '2026-02-01'), 99.0)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

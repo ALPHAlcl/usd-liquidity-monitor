@@ -1,0 +1,1125 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""美元流动性监控 v1（0 token / 纯 stdlib / keyless）
+
+思路来源：Arthur Hayes 2026-12-02 推文
+  SRF 用量飙升 → 联储被迫从「临时接盘」转向 RMP 买短债 → 准备金回流
+  → 黄金先动、风险资产见底（marker of market bottom）
+本脚本把这条推理拆成可观测的数据点 + 状态机，只在状态变化时通知。
+
+数据源（2026-12-03 全部实测可用，均免 key）：
+  SRF 每日操作结果   markets.newyorkfed.org/api/rp/results/search.json?operationTypes=Repo
+  SOFR/EFFR/OBFR     markets.newyorkfed.org/api/rates/{secured|unsecured}/{rate}/last/{n}.json
+  IORB/准备金/TGA/RRP FRED fredgraph.csv?id=<SERIES>（单序列；必须 HTTP/1.1）
+  SOMA 持仓（含 bills）markets.newyorkfed.org/api/soma/summary.json（返回全历史）
+
+文件（均在脚本同目录）：
+  liq-series.json   日/周序列缓存；每次运行增量 upsert，睡眠/关机留下的洞可自愈
+  liq-state.json    状态灯 + 已通知规则（防止重复通知）
+  liq-config.json   阈值覆盖（可选；不存在则用 DEFAULTS）
+  liq.log           人读日志
+  liq-history.html  汇总页（每次运行重写）
+  .liq.lock         并发锁
+  .heartbeat        心跳戳（看门狗用）
+
+用法：
+  python3 liqmon.py             正常跑一轮
+  python3 liqmon.py --dry       只打印，不写文件、不发通知
+  python3 liqmon.py --render    不联网，用缓存重画页面
+  python3 liqmon.py --backfill  强制回补 400 天 SRF 历史
+环境：
+  LIQ_NO_NOTIFY=1               不发通知（测试用）
+"""
+import fcntl
+import json
+import signal
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+DIR = os.path.dirname(os.path.abspath(__file__))
+SERIES = os.path.join(DIR, 'liq-series.json')
+STATE = os.path.join(DIR, 'liq-state.json')
+CONFIG = os.path.join(DIR, 'liq-config.json')
+LOG = os.path.join(DIR, 'liq.log')
+PAGE = os.path.join(DIR, 'liq-history.html')
+LOCK = os.path.join(DIR, '.liq.lock')
+HEARTBEAT = os.path.join(DIR, '.heartbeat')
+# 通知用的小工具（可选）：优先环境变量 LIQ_XNOTIFY，其次同目录上级的 xnotify/XNotify.app。
+# 没有就用 macOS 系统通知（osascript）兜底。
+XNOTIFY = (os.environ.get('LIQ_XNOTIFY')
+           or os.path.join(os.path.dirname(DIR), 'xnotify', 'XNotify.app'))
+
+NYFED = 'https://markets.newyorkfed.org'
+FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv'
+UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+      '(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36')
+# FRED 对浏览器 UA 的 urllib 请求会挂住不返回（实测），用 curl 的 UA 立刻正常。
+UA_FRED = 'curl/8.7.1'
+TZ = timezone(timedelta(hours=8))
+
+DEFAULTS = {
+    'srf_stress_abs': 20e9,      # SRF 单日用量 ≥ 200 亿美元 = 挤压
+    'srf_stress_pct': 0.90,      # 或 ≥ 近一年 90 分位（同时要 ≥ 下限）
+    'srf_window': 5,             # 看最近 N 个交易日的峰值（Hayes 看的是"飙没飙"，不是"今天多少"）
+    'srf_floor': 5e9,            # 分位数判定的绝对下限：低于 50 亿不报警
+
+    'spread_stress_bp': 10.0,    # SOFR - IORB ≥ 10bp = 资金价格出问题
+    'reserves_low': 3.0e12,      # 准备金 < 3 万亿 = 缓冲薄
+    'rrp_low': 50e9,             # RRP < 500 亿 = 蓄水池见底
+    'bills_purchase_wow': 15e9,  # SOMA bills 周增 ≥ 150 亿 = RMP 已启动
+                                 # （2019 年那轮 RMP 约 600 亿/月 ≈ 150 亿/周；过去 4 年最大周增 161 亿）
+    'stress_persist_days': 3,    # 连续 N 个交易日挤压 = 结构性问题
+    'ndx_mar_low_override': 0.0,  # 逼宫线备用（数据里没有 2026-03 时启用；0=不启用）
+    'diverge_gold_pct': 3.0,     # 背离信号：金/币 20 日 ≥ +3%
+    'diverge_ndx_pct': 0.0,      # 且纳指 20 日 ≤ 0（海耶斯《黄仁勋福音》的买入信号）
+    'notify': True,
+}
+
+# 海耶斯 12-02《黄仁勋福音》：12 月 FOMC（美东 12/8-9 决议，北京 12/10 凌晨 3 点）
+FOMC_DATES = ['2026-12-10']
+
+RULE_TEXT = {
+    'SRF_STRESS':     'SRF 用量放大（资金面挤压）',
+    'SPREAD_STRESS':  'SOFR 高于 IORB（借钱比存钱贵）',
+    'BUFFER_THIN':    '准备金/RRP 缓冲已见底',
+    'STRESS_PERSIST': '挤压已连续多日（临时性解释不成立）',
+    'BILLS_PURCHASE': '联储在买短债（RMP 疑似启动）',
+}
+
+
+# ---------------------------------------------------------------- 基础工具
+
+def _alarm(signum, frame):
+    raise SystemExit('运行超时（%d 秒），本轮放弃，等下一轮' % signum)
+
+
+def rotate(path, limit=2 * 1024 * 1024):
+    """日志超过 2MB 就滚动一份（liq.log → liq.log.1，旧的 .1 覆盖）"""
+    try:
+        if os.path.exists(path) and os.path.getsize(path) > limit:
+            os.replace(path, path + '.1')
+    except OSError:
+        pass
+
+
+def log(msg):
+    try:
+        rotate(LOG)
+        with open(LOG, 'a', encoding='utf-8') as f:
+            f.write('%s | %s\n' % (datetime.now(TZ).strftime('%Y-%m-%d %H:%M:%S'), msg))
+    except Exception:
+        pass
+
+
+def http_get(url, timeout=30, retries=2, ua=None):
+    last = None
+    for i in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': ua or UA})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except Exception as e:          # 网络/限流/超时统一重试
+            last = e
+            if i < retries:
+                time.sleep(1.5 * (i + 1))
+    raise last
+
+
+def network_ok(timeout=10, tries=2):
+    """开机/唤醒后快速判断是否联网。查两个关键源（纽约联储 + FRED），
+    任一通了就认为在线——单个源慢/挂不该把整轮打成离线（14:15 那次误判：
+    纽约联储响应 8.4s > 旧的 6s 超时）。"""
+    urls = (
+        (NYFED + '/api/rates/secured/sofr/last/1.json', UA),
+        ('https://fred.stlouisfed.org/graph/fredgraph.csv?id=IORB', UA_FRED),
+    )
+    for _ in range(tries):
+        for url, ua in urls:
+            try:
+                req = urllib.request.Request(url, headers={'User-Agent': ua})
+                with urllib.request.urlopen(req, timeout=timeout):
+                    return True
+            except Exception:
+                continue
+        time.sleep(1.0)
+    return False
+
+
+def get_json(url):
+    return json.loads(http_get(url).decode('utf-8', 'replace'))
+
+
+def parse_date(s):
+    return datetime.strptime(s, '%Y-%m-%d').date()
+
+
+def fmt_syi(v):
+    """带符号亿；小于 1 亿保留一位小数（避免 +0 亿）"""
+    if v is None:
+        return '—'
+    if 0 < abs(v) < 1e8:
+        return '%+.1f 亿' % (v / 1e8)
+    return '%+.0f 亿' % (v / 1e8)
+
+
+def fmt_yi(v):
+    """美元 → 亿；小于 1 亿保留一位小数（SRF 0.001B 别显示成 0 亿，会被当成没数据）"""
+    if v is None:
+        return '—'
+    if abs(v) >= 1e8:
+        return '%.0f 亿' % (v / 1e8)
+    if abs(v) >= 1e6:
+        return '%.0f 万' % (v / 1e4)
+    return '0 亿'
+
+
+def write_text_atomic(path, text):
+    """先写临时文件再 rename——进程被关机/盒盖打断时不会留下半截文件。"""
+    tmp = '%s.tmp.%d' % (path, os.getpid())
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def write_json_atomic(path, obj):
+    write_text_atomic(path, json.dumps(obj, ensure_ascii=False, indent=1, sort_keys=True))
+
+
+def load_json(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    raw = load_json(CONFIG, None)
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if k in DEFAULTS and isinstance(v, (int, float)) and not isinstance(v, bool):
+                cfg[k] = float(v)
+            elif k == 'notify' and isinstance(v, bool):
+                cfg[k] = v
+    return cfg
+
+
+# ---------------------------------------------------------------- 数据抓取
+
+def fetch_srf(start, end):
+    """返回 {date: {srf, srf_ex_sve, ops}}；无操作的营业日不出现（视为 0）。"""
+    url = ('%s/api/rp/results/search.json?startDate=%s&endDate=%s&operationTypes=Repo'
+           % (NYFED, start, end))
+    d = get_json(url)
+    ops = (d.get('repo') or {}).get('operations') or []
+    out = {}
+    for o in ops:
+        if o.get('operationType') != 'Repo':
+            continue
+        day = o.get('operationDate')
+        if not day:
+            continue
+        amt = float(o.get('totalAmtAccepted') or 0)
+        note = (o.get('note') or '').lower()
+        rec = out.setdefault(day, {'srf': 0.0, 'srf_ex_sve': 0.0, 'ops': 0})
+        rec['srf'] += amt
+        if 'small value exercise' not in note:
+            rec['srf_ex_sve'] += amt
+        rec['ops'] += 1
+    return out
+
+
+def fetch_rates(kind, rt, n=45):
+    """kind=secured|unsecured；返回 {date: {rate, p99, vol}}"""
+    url = '%s/api/rates/%s/%s/last/%d.json' % (NYFED, kind, rt, n)
+    d = get_json(url)
+    out = {}
+    for r in d.get('refRates') or []:
+        out[r['effectiveDate']] = {
+            'rate': float(r.get('percentRate') or 0),
+            'p99': float(r.get('percentPercentile99') or 0),
+            'vol': float(r.get('volumeInBillions') or 0),
+        }
+    return out
+
+
+def fetch_fred(series_id, start=None):
+    """单序列 CSV → {date: float}；FRED 偶尔返回 zip，这里只处理 CSV。
+    start 给 'YYYY-MM-DD' 时用 cosd 参数只拉之后的部分（日常轮询省流量）。"""
+    url = '%s?id=%s' % (FRED, series_id)
+    if start:
+        url += '&cosd=' + start
+    raw = http_get(url, ua=UA_FRED).decode('utf-8', 'replace')
+    out = {}
+    for line in raw.splitlines()[1:]:
+        parts = line.split(',')
+        if len(parts) < 2:
+            continue
+        d, v = parts[0].strip(), parts[1].strip()
+        if not v or v == '.':
+            continue
+        try:
+            out[d] = float(v)
+        except ValueError:
+            continue
+    if len(out) < 5:
+        raise ValueError('FRED %s 返回 %d 行，疑似空响应' % (series_id, len(out)))
+    return out
+
+
+def fetch_soma():
+    """SOMA 周度持仓全历史 → {date: {bills, notes, total}}（美元）"""
+    d = get_json('%s/api/soma/summary.json' % NYFED)
+    rows = ((d.get('soma') or {}).get('summary')) or []
+    out = {}
+    for r in rows:
+        day = r.get('asOfDate')
+        if not day:
+            continue
+        def num(k):
+            try:
+                return float(r.get(k) or 0)
+            except (TypeError, ValueError):
+                return 0.0
+        out[day] = {'bills': num('bills'), 'notes': num('notesbonds'), 'total': num('total')}
+    return out
+
+
+GOLD_SRC = {'label': ''}
+
+
+def fetch_binance(symbol, n=150):
+    """Binance 日线收盘（UTC 日）。免 key。"""
+    d = get_json('https://api.binance.com/api/v3/klines?symbol=%s&interval=1d&limit=%d'
+                 % (symbol, n))
+    out = {}
+    for k in d:
+        day = datetime.fromtimestamp(k[0] / 1000, timezone.utc).strftime('%Y-%m-%d')
+        out[day] = float(k[4])
+    return out
+
+
+def parse_kraken(d):
+    """Kraken OHLC → {date: close}（免 key；行格式 [time,o,h,l,c,vwap,vol,count]）"""
+    res = (d.get('result') or {})
+    rows = res[list(res)[0]] if res else []
+    out = {}
+    for row in rows:
+        out[datetime.fromtimestamp(int(row[0]), timezone.utc).strftime('%Y-%m-%d')] = float(row[4])
+    return out
+
+
+def parse_coinbase(d):
+    """Coinbase candles → {date: close}（行格式 [time,low,high,open,close,volume]）"""
+    out = {}
+    for row in d:
+        out[datetime.fromtimestamp(int(row[0]), timezone.utc).strftime('%Y-%m-%d')] = float(row[4])
+    return out
+
+
+def fetch_kraken(pair):
+    return parse_kraken(get_json('https://api.kraken.com/0/public/OHLC?pair=%s&interval=1440' % pair))
+
+
+def fetch_coinbase(pair):
+    return parse_coinbase(get_json('https://api.exchange.coinbase.com/products/%s/candles'
+                                   '?granularity=86400' % pair))
+
+
+def fetch_btc(n=150):
+    """BTC 日线：Binance → Kraken → Coinbase 依次尝试（Binance 会被 451 地域封锁）"""
+    for name, fn in (('binance', lambda: fetch_binance('BTCUSDT', n)),
+                     ('kraken', lambda: fetch_kraken('XBTUSD')),
+                     ('coinbase', lambda: fetch_coinbase('BTC-USD'))):
+        try:
+            out = fn()
+            if len(out) >= 30:
+                return out
+        except Exception:
+            continue
+    raise ValueError('BTC 三个行情源全挂')
+
+
+def fetch_gold_chain():
+    """金价：先雅虎 GC=F，失败/空则退 PAXG 链"""
+    try:
+        out = fetch_gold(200)
+        if len(out) >= 30:
+            return out
+    except Exception:
+        pass
+    return fetch_paxg(200)
+
+
+def fetch_paxg(n=200):
+    """黄金替代（1 PAXG ≈ 1 盎司金）：Binance → Kraken → Coinbase"""
+    for name, fn in (('binance', lambda: fetch_binance('PAXGUSDT', n)),
+                     ('kraken', lambda: fetch_kraken('PAXGUSD')),
+                     ('coinbase', lambda: fetch_coinbase('PAXG-USD'))):
+        try:
+            out = fn()
+            if len(out) >= 30:
+                GOLD_SRC['label'] = 'PAXG·' + {'binance': 'Binance', 'kraken': 'Kraken',
+                                               'coinbase': 'Coinbase'}[name]
+                return out
+        except Exception:
+            continue
+    raise ValueError('PAXG 三个行情源全挂')
+
+
+def fetch_gold(n=200):
+    """雅虎 GC=F 日线收盘。免 key。"""
+    rng = '2y' if n > 260 else '1y'
+    url = 'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=%s&interval=1d' % rng
+    d = get_json(url)
+    r = ((d.get('chart') or {}).get('result') or [None])[0]
+    if not r:
+        raise ValueError('yahoo chart 无 result')
+    ts = r.get('timestamp') or []
+    cl = ((r.get('indicators') or {}).get('quote') or [{}])[0].get('close') or []
+    out = {}
+    for t, c in zip(ts, cl):
+        if c is None:
+            continue
+        out[datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d')] = float(c)
+    if len(out) < 30:
+        raise ValueError('雅虎黄金返回 %d 行' % len(out))
+    GOLD_SRC['label'] = 'GC=F'
+    return out
+
+
+def merge_prices(series, btc, gold, real10=None, dxy=None, ndx=None):
+    prices = series.setdefault('prices', {})
+    for day, v in (btc or {}).items():
+        prices.setdefault(day, {})['btc'] = v
+    for day, v in (gold or {}).items():
+        prices.setdefault(day, {})['gold'] = v
+    for day, v in (real10 or {}).items():
+        prices.setdefault(day, {})['real10'] = v
+    for day, v in (dxy or {}).items():
+        prices.setdefault(day, {})['dxy'] = v
+    for day, v in (ndx or {}).items():
+        prices.setdefault(day, {})['ndx'] = v
+    cut = (datetime.now(TZ).date() - timedelta(days=800)).isoformat()
+    for day in [x for x in prices if x < cut]:
+        del prices[day]
+    return series
+
+
+def last_price(prices, field):
+    days = sorted(d for d in prices if prices[d].get(field) is not None)
+    return prices[days[-1]][field] if days else None
+
+
+def ret_over(prices, field, n=20):
+    """最近 n 个交易日的收益率（%）"""
+    days = sorted(d for d in prices if prices[d].get(field) is not None)
+    if len(days) < n + 1:
+        return None
+    a, b = prices[days[-n - 1]][field], prices[days[-1]][field]
+    if not a:
+        return None
+    return (b / a - 1) * 100
+
+
+# ---------------------------------------------------------------- 序列合并
+
+def empty_series():
+    return {'daily': {}, 'weekly': {}, 'updated': None}
+
+
+def merge_series(series, srf, sofr, effr, obfr, iorb, rrp, wres, wtga, soma):
+    daily = series.setdefault('daily', {})
+    weekly = series.setdefault('weekly', {})
+
+    for day, rec in srf.items():
+        daily.setdefault(day, {}).update(srf=rec['srf'], srf_ex_sve=rec['srf_ex_sve'],
+                                         srf_ops=rec['ops'])
+    for day, rec in sofr.items():
+        daily.setdefault(day, {})['sofr'] = rec['rate']
+        daily[day]['sofr_p99'] = rec['p99']
+    for day, rec in effr.items():
+        daily.setdefault(day, {})['effr'] = rec['rate']
+    for day, rec in obfr.items():
+        daily.setdefault(day, {})['obfr'] = rec['rate']
+    for day, v in iorb.items():
+        daily.setdefault(day, {})['iorb'] = v
+    for day, v in rrp.items():                      # RRPONTSYD 单位：十亿美元
+        daily.setdefault(day, {})['rrp'] = v * 1e9
+
+    for day, v in wres.items():                     # WRESBAL 单位：百万美元
+        weekly.setdefault(day, {})['reserves'] = v * 1e6
+    for day, v in wtga.items():                     # WTREGEN 单位：百万美元
+        weekly.setdefault(day, {})['tga'] = v * 1e6
+    for day, rec in soma.items():
+        weekly.setdefault(day, {}).update(bills=rec['bills'], soma_total=rec['total'])
+
+    series['updated'] = datetime.now(TZ).strftime('%Y-%m-%d %H:%M:%S')
+    return series
+
+
+def prune(series, keep_days=1500):
+    """丢掉过老的记录，避免文件无限长（默认留 4 年）。"""
+    cut = (datetime.now(TZ).date() - timedelta(days=keep_days)).isoformat()
+    for key in ('daily', 'weekly'):
+        d = series.get(key) or {}
+        for day in [x for x in d if x < cut]:
+            del d[day]
+
+
+# ---------------------------------------------------------------- 规则引擎
+
+def last_n(daily, n):
+    keys = sorted(daily)
+    return keys[-n:] if keys else []
+
+
+def value_at(daily, day, field, lookback=7):
+    """取某日字段；缺失时向回找（节假日/未发布），找不到返回 None。"""
+    keys = sorted(daily)
+    idx = keys.index(day) if day in keys else len(keys)
+    for d in reversed(keys[:idx + 1][-lookback:]):
+        v = daily[d].get(field)
+        if v is not None:
+            return v, d
+    return None, None
+
+
+def percentile(vals, q):
+    if not vals:
+        return None
+    s = sorted(vals)
+    if len(s) == 1:
+        return s[0]
+    pos = q * (len(s) - 1)
+    lo, hi = int(pos), min(int(pos) + 1, len(s) - 1)
+    return s[lo] + (s[hi] - s[lo]) * (pos - lo)
+
+
+def evaluate(series, cfg):
+    """返回 {light, rules:[{id, level, text, value}], metrics:{}, data_date}"""
+    daily = series.get('daily') or {}
+    weekly = series.get('weekly') or {}
+    if not daily:
+        return {'light': 'grey', 'rules': [], 'metrics': {}, 'data_date': None}
+
+    # 只用"有 SRF 或 SOFR"的日子（IORB 连周末都有值，会把周末算成交易日）
+    days = sorted(d for d in daily
+                  if daily[d].get('srf') is not None or daily[d].get('sofr') is not None)
+    if not days:
+        return {'light': 'grey', 'rules': [], 'metrics': {}, 'data_date': None}
+    today = days[-1]
+    rules, metrics = [], {}
+
+    srf = daily[today].get('srf')
+    if srf is None:
+        srf, srf_day = value_at(daily, today, 'srf')
+        srf_src = srf_day
+    else:
+        srf_src = today
+    metrics['srf'] = srf
+    metrics['srf_date'] = srf_src
+
+    win = max(1, int(cfg.get('srf_window', 5)))
+    wpts = [(d, daily[d]['srf']) for d in days if daily[d].get('srf') is not None][-win:]
+    if wpts:
+        srf_max_date, srf_max = max(wpts, key=lambda x: (x[1], x[0]))
+    else:
+        srf_max, srf_max_date = None, None
+    metrics['srf_window'] = win
+    metrics['srf_max'] = srf_max
+    metrics['srf_max_date'] = srf_max_date
+    srf_stale = False
+    # 注意：断流要按「最新有数据的日子」算，不能按 5 日窗口的峰值日
+    # （峰值过去 3 天就误报断流——2026-12-05 凌晨那次误报就是这么来的）
+    srf_age = None
+    if srf_src:
+        try:
+            # 用墙钟（北京日期）算，而不是用序列里最后一个交易日：
+            # 否则 SRF 和 SOFR 一起断供时，days[-1] 也跟着停在老日期，永远算不出断流
+            srf_age = (datetime.now(TZ).date() - parse_date(srf_src)).days
+            srf_stale = srf_age > 7
+        except Exception:
+            pass
+    metrics['srf_latest'] = srf_src
+    # 最新一天是否只跑了上午场（下午场结果北京次日凌晨才出），避免把半场数据当全天
+    metrics['srf_partial'] = bool(srf_src and srf_src == today
+                                  and (daily[today].get('srf_ops') or 0) < 2)
+    metrics['srf_stale'] = srf_stale
+    metrics['srf_age'] = srf_age
+
+    # 近一年 SRF 分位（只用有操作的交易日）
+    hist = [daily[d]['srf'] for d in days[-260:] if daily[d].get('srf') is not None]
+    p90 = percentile(hist, cfg['srf_stress_pct'])
+    metrics['srf_p90'] = p90
+
+    # 只有同一天同时有 SOFR 和 IORB 才能相减（两者发布节奏不同，混用日期会算出不存在的利差）
+    both = [d for d in days
+            if daily[d].get('sofr') is not None and daily[d].get('iorb') is not None]
+    sp_day = both[-1] if both else None
+    sofr = daily[sp_day].get('sofr') if sp_day else None
+    iorb = daily[sp_day].get('iorb') if sp_day else None
+    spread_bp = round((sofr - iorb) * 100, 1) if sp_day else None
+    metrics['sofr'] = sofr
+    metrics['iorb'] = iorb
+    metrics['spread_bp'] = spread_bp
+    metrics['spread_date'] = sp_day
+    metrics['effr'] = daily[sp_day].get('effr') if sp_day else None
+    metrics['sofr_p99'] = daily[sp_day].get('sofr_p99') if sp_day else None
+
+    pct_hit = (p90 is not None and srf_max is not None and
+               srf_max >= p90 and srf_max >= cfg['srf_floor'])
+    if srf_max is not None and (srf_max >= cfg['srf_stress_abs'] or pct_hit):
+        why = ('≥%.0f亿' % (cfg['srf_stress_abs'] / 1e8)
+               if srf_max >= cfg['srf_stress_abs'] else '≥近一年90分位')
+        rules.append({'id': 'SRF_STRESS', 'level': 'warn',
+                      'text': 'SRF 近%d日峰值 %.0f 亿（%s，%s；最新 %s%s）'
+                              % (win, srf_max / 1e8, why, srf_max_date, fmt_yi(srf),
+                                 '，仅上午场' if metrics.get('srf_partial') else ''),
+                      'value': srf_max})
+    if spread_bp is not None and spread_bp >= cfg['spread_stress_bp']:
+        rules.append({'id': 'SPREAD_STRESS', 'level': 'warn',
+                      'text': 'SOFR %.2f%% − IORB %.2f%% = +%.1fbp' % (sofr, iorb, spread_bp),
+                      'value': spread_bp})
+
+    # 缓冲垫
+    wkeys = sorted(weekly)
+    reserves = tga = bills = None
+    bills_prev = None
+    bills_day = bills_prev_day = None
+    soma_now = soma_prev = None
+    if wkeys:
+        reserves, _ = value_at_weekly(weekly, wkeys, 'reserves')
+        tga, _ = value_at_weekly(weekly, wkeys, 'tga')
+        bills, bills_day = value_at_weekly(weekly, wkeys, 'bills')
+        idx = wkeys.index(bills_day) if bills_day in wkeys else -1
+        if idx > 0:
+            for d in reversed(wkeys[:idx]):
+                if weekly[d].get('bills') is not None:
+                    bills_prev, bills_prev_day = weekly[d]['bills'], d
+                    break
+            for d in reversed(wkeys[:idx]):
+                if weekly[d].get('soma_total') is not None:
+                    soma_prev = weekly[d]['soma_total']
+                    break
+        soma_now = weekly[bills_day].get('soma_total') if bills_day else None
+    rrp, _ = value_at(daily, today, 'rrp')
+    metrics.update(reserves=reserves, tga=tga, bills=bills, bills_prev=bills_prev, rrp=rrp)
+
+    # 周度数据超过 21 天没更新 → 视为不可用，避免拿旧数当现状
+    weekly_stale = False
+    if wkeys:
+        try:
+            gap = (parse_date(today) - parse_date(wkeys[-1])).days
+            if gap > 21:
+                weekly_stale = True
+        except Exception:
+            weekly_stale = True
+    metrics['weekly_stale'] = weekly_stale
+    if weekly_stale:
+        reserves = None
+        bills_wow = None
+
+    buffer_thin = (not weekly_stale and reserves is not None and
+                   reserves < cfg['reserves_low'] and
+                   rrp is not None and rrp < cfg['rrp_low'])
+    metrics['buffer_thin'] = buffer_thin
+    if buffer_thin:
+        # 注意：这是「背景」（枪已上膛），本身不构成事件。RRP 见底是结构性的，
+        # 如果拿它当触发条件，灯会永远黄、永远没信息量。
+        rules.append({'id': 'BUFFER_THIN', 'level': 'info',
+                      'text': '缓冲已耗尽：准备金 %.2f 万亿 < %.1f 万亿，RRP 仅 %.0f 亿（背景）' %
+                              (reserves / 1e12, cfg['reserves_low'] / 1e12, rrp / 1e8),
+                      'value': reserves})
+
+    prices = series.get('prices') or {}
+    metrics['gold_px'] = last_price(prices, 'gold')
+    metrics['gold_src'] = GOLD_SRC['label'] or 'GC=F'
+    metrics['btc_px'] = last_price(prices, 'btc')
+    metrics['gold_ret20'] = ret_over(prices, 'gold', 20)
+    metrics['btc_ret20'] = ret_over(prices, 'btc', 20)
+    metrics['gold_ret60'] = ret_over(prices, 'gold', 60)
+    metrics['btc_ret60'] = ret_over(prices, 'btc', 60)
+    metrics['real10'] = last_price(prices, 'real10')
+    metrics['dxy'] = last_price(prices, 'dxy')
+    metrics['real10_chg20'] = ret_over(prices, 'real10', 20)   # 单位 %，实际利率的百分比变化
+    metrics['dxy_chg20'] = ret_over(prices, 'dxy', 20)
+
+    metrics['ndx_px'] = last_price(prices, 'ndx')
+    metrics['ndx_ret20'] = ret_over(prices, 'ndx', 20)
+    metrics['ndx_ret60'] = ret_over(prices, 'ndx', 60)
+
+    def series_stats(field):
+        ds = [d for d in prices if prices[d].get(field) is not None]
+        if not ds:
+            return None, None
+        cut = (datetime.now(TZ).date() - timedelta(days=365)).isoformat()
+        yr = [d for d in ds if d >= cut]
+        hi = max(prices[d][field] for d in yr) if yr else None
+        px = prices[ds[-1]][field]
+        return px, ((px / hi - 1) * 100 if hi else None)
+
+    for f in ('gold', 'btc', 'ndx'):
+        px, gap = series_stats(f)
+        metrics[f + '_hi_gap'] = gap
+
+    ndays = sorted(d for d in prices if prices[d].get('ndx') is not None)
+    m3 = [d for d in ndays if d.startswith('2026-03')]
+    if m3:
+        metrics['ndx_mar_low'] = min(prices[d]['ndx'] for d in m3)
+    elif cfg.get('ndx_mar_low_override'):
+        metrics['ndx_mar_low'] = cfg['ndx_mar_low_override']
+    if FOMC_DATES:
+        try:
+            metrics['fomc_days'] = (parse_date(FOMC_DATES[0]) - datetime.now(TZ).date()).days
+        except Exception:
+            pass
+
+    # 周增：如果两条周度记录间隔 > 10 天（中间缺周），折算成「每周」再比阈值
+    bills_wow, bills_weeks = None, 1
+    if not weekly_stale and bills is not None and bills_prev is not None:
+        try:
+            gap = (parse_date(bills_day) - parse_date(bills_prev_day)).days
+        except Exception:
+            gap = 7
+        weeks = max(1, int(round(gap / 7.0)))
+        if 4 <= gap <= 60:
+            bills_wow = (bills - bills_prev) / weeks
+            bills_weeks = weeks
+    metrics['bills_wow'] = bills_wow
+    metrics['bills_weeks'] = bills_weeks
+    soma_wow = (soma_now - soma_prev) if (soma_now and soma_prev) else None
+    metrics['soma_wow'] = soma_wow
+
+    rmp_started = bills_wow is not None and bills_wow >= cfg['bills_purchase_wow']
+    if rmp_started:
+        if soma_wow is not None and soma_wow < 0:
+            why = '但 SOMA 总量在降 → 更像到期再投资，需核对联储购买公告'
+        elif soma_wow is not None:
+            why = '同时 SOMA 总量在升 → 更像真的扩表买债'
+        else:
+            why = '需核对联储购买公告确认是 RMP 还是再投资'
+        rules.append({'id': 'BILLS_PURCHASE', 'level': 'trigger',
+                      'text': 'SOMA 短债周增 %s%s（%s）'
+                              % (fmt_syi(bills_wow),
+                                 '' if bills_weeks == 1 else '（%d 周折算）' % bills_weeks,
+                                 why),
+                      'value': bills_wow})
+
+    # ===== 海耶斯 12-02《黄仁勋福音》追加规则 =====
+    ndx, mar = metrics.get('ndx_px'), metrics.get('ndx_mar_low')
+    if ndx is not None and mar is not None and ndx <= mar:
+        rules.append({'id': 'EQ_BLOOD', 'level': 'warn',
+                      'text': '纳指 %.0f 跌破 3 月低点 %.0f（海耶斯的「逼宫线」：'
+                              '他认为只有跌破这里联储才会恐慌）' % (ndx, mar),
+                      'value': ndx})
+    g20, b20 = metrics.get('gold_ret20'), metrics.get('btc_ret20')
+    n20 = metrics.get('ndx_ret20')
+    best, who = None, ''
+    if g20 is not None and (b20 is None or g20 >= b20):
+        best, who = g20, '金'
+    elif b20 is not None:
+        best, who = b20, '币'
+    if best is not None and n20 is not None and best >= cfg['diverge_gold_pct'] \
+            and n20 <= cfg['diverge_ndx_pct']:
+        rules.append({'id': 'DIVERGENCE', 'level': 'signal',
+                      'text': '背离：%s 20 日 %+.1f%%，纳指 20 日 %+.1f%% —— '
+                              '海耶斯的买入信号（金/币涨而纳指跌时开始小仓买币，背离越强下注越大）'
+                              % (who, best, n20),
+                      'value': best - n20})
+    fd = metrics.get('fomc_days')
+    if fd is not None and 0 <= fd <= 3:
+        rules.append({'id': 'FOMC_WATCH', 'level': 'info',
+                      'text': '12 月 FOMC 决议 %d 天内（北京 12/10 03:00）：'
+                              '市场定价 +25bp 加息。海耶斯剧本：先加息 → 股市逼宫 → 明年 RMP'
+                              % fd, 'value': fd})
+
+    # 连续挤压：最近 N 个交易日都 ≥ 阈值
+    persist = int(cfg['stress_persist_days'])
+    recent = [d for d in days if daily[d].get('srf') is not None][-persist:]
+    if len(recent) == persist and all(daily[d]['srf'] >= cfg['srf_stress_abs'] for d in recent):
+        rules.append({'id': 'STRESS_PERSIST', 'level': 'warn',
+                      'text': 'SRF 连续 %d 个交易日 ≥ %.0f 亿' % (persist, cfg['srf_stress_abs'] / 1e8),
+                      'value': persist})
+
+    if rmp_started:
+        light = 'red'
+        g20, b20 = metrics.get('gold_ret20'), metrics.get('btc_ret20')
+        if g20 is not None and b20 is not None:
+            lead = ('黄金 20 日 %+.1f%% vs BTC %+.1f%%：%s'
+                    % (g20, b20,
+                       '金领先，符合「金先动」' if g20 > b20
+                       else '金没领先 → 剧本这一步还没验证'))
+            rules.append({'id': 'LEAD_CONFIRM', 'level': 'info', 'text': lead,
+                          'value': metrics['gold_ret20']})
+    elif any(r['level'] == 'warn' for r in rules):
+        light = 'yellow'
+    else:
+        light = 'green'
+    # SRF 抓不到或太旧时，不能给绿灯（没有证据 ≠ 没有压力）；但利差已经报警的黄灯要保留
+    if light == 'green' and (srf is None or srf_stale):
+        light = 'grey'
+
+    return {'light': light, 'rules': rules, 'metrics': metrics, 'data_date': today}
+
+
+def value_at_weekly(weekly, wkeys, field):
+    for d in reversed(wkeys):
+        if weekly[d].get(field) is not None:
+            return weekly[d][field], d
+    return None, None
+
+
+def light_text(light):
+    return {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
+            'red': '买短债疑似启动（海耶斯说的底部信号）', 'grey': '数据不足'}.get(light, light or '—')
+
+
+# ---------------------------------------------------------------- 通知
+
+def page_url():
+    """通知点击要打开的链接。XNotify 只认带 scheme 的 URL：
+    裸文件路径 /Users/... 点开是没反应的（2026-12-07 用户反馈的 bug），必须加 file://。"""
+    if '://' in PAGE:
+        return PAGE
+    return 'file://' + PAGE
+
+
+def notify(title, body):
+    if os.environ.get('LIQ_NO_NOTIFY') == '1':
+        return
+    def esc(s):
+        return s.replace('\\', '\\\\').replace('"', '\\"')
+    try:
+        if os.path.isdir(XNOTIFY):
+            r = subprocess.run(['/usr/bin/open', '-n', '-a', XNOTIFY, '--args',
+                                page_url(), body[:1500], title], check=False, timeout=15)
+            if r.returncode == 0:
+                return
+    except Exception:
+        pass
+    try:
+        subprocess.run(['/usr/bin/osascript', '-e',
+                        'display notification "%s" with title "%s" sound name "Glass"'
+                        % (esc(body[:400]), esc(title))], check=False, timeout=10)
+    except Exception:
+        pass
+
+
+def should_notify(state, result):
+    """状态灯变化，或出现上一轮没有的规则。返回 (要不要发, 原因, 新规则列表)。"""
+    prev_light = state.get('light')
+    active = set(state.get('active_rules') or [])
+    new = [r for r in result['rules'] if r['id'] not in active]
+    if prev_light is None:
+        return True, '首次运行 · 当前：%s' % light_text(result['light']), new
+    if result['light'] != prev_light:
+        return True, '状态：%s → %s' % (light_text(prev_light), light_text(result['light'])), new
+    if new:
+        return True, '新触发：' + '；'.join(r['text'] for r in new[:3]), new
+    return False, '', []
+
+
+def body_of(result, extra=None):
+    m = result['metrics']
+    parts = []
+    if m.get('srf_max') is not None:
+        parts.append('SRF 近%d日峰值 %.0f 亿（最新 %s%s）'
+                     % (m.get('srf_window') or 5, m['srf_max'] / 1e8,
+                        fmt_yi(m.get('srf')),
+                        '，仅上午场' if m.get('srf_partial') else ''))
+    if m.get('spread_bp') is not None:
+        parts.append('SOFR−IORB %+.1fbp' % m['spread_bp'])
+    if m.get('bills_wow') is not None:
+        parts.append('bills 周增 %s' % fmt_syi(m['bills_wow']))
+    if m.get('reserves') is not None:
+        parts.append('准备金 %.2f 万亿' % (m['reserves'] / 1e12))
+    lines = ['｜'.join(parts)]
+    for r in result['rules'][:3]:
+        lines.append('· ' + r['text'])
+    sig = [r for r in result.get('rules') or [] if r['level'] == 'signal']
+    if sig:
+        lines.append('· ' + sig[0]['text'])
+    if extra:
+        lines.append(extra)
+    return '\n'.join(lines)
+
+
+# ---------------------------------------------------------------- 主流程
+
+def stale_alert(state, result, today, min_days=3):
+    """SRF 连续 min_days 天没更新 → 告警；同一天只告警一次"""
+    age = (result.get('metrics') or {}).get('srf_age')
+    if age is None or age < min_days or state.get('last_stale_alert') == today:
+        return False, ''
+    return True, ('最新 SRF 数据是 %s，已 %d 天没更新。请查 liq.log 与网络。'
+                  % ((result['metrics'].get('srf_latest') or '—'), age))
+
+
+def print_calibration(series, cfg):
+    """把阈值从「拍脑袋」换成历史分位：打印各指标分布，给出建议值"""
+    daily = series.get('daily') or {}
+    days = sorted(d for d in daily if daily[d].get('srf') is not None)
+    srf = [daily[d]['srf'] for d in days]
+    spreads = []
+    for d in days:
+        v = daily[d]
+        if v.get('sofr') is not None and v.get('iorb') is not None:
+            spreads.append(round((v['sofr'] - v['iorb']) * 100, 1))
+    weekly = series.get('weekly') or {}
+    wk = sorted(d for d in weekly if weekly[d].get('bills') is not None)
+    wow = []
+    for i in range(1, len(wk)):
+        a, b = weekly[wk[i - 1]].get('bills'), weekly[wk[i]].get('bills')
+        if a is not None and b is not None:
+            wow.append((b - a) / 1e8)
+
+    def show(name, vals, cur):
+        if not vals:
+            print('%-10s 无数据' % name)
+            return
+        q = {p: percentile(vals, p / 100.0) for p in (50, 75, 90, 95, 99)}
+        print('%-10s n=%-4d 中位 %8.1f  90分位 %8.1f  95分位 %8.1f  99分位 %8.1f  | 当前 %s'
+              % (name, len(vals), q[50], q[90], q[95], q[99], cur))
+
+    print('历史分位（SRF 单位：亿，利差：bp，短债周增：亿）')
+    show('SRF', [v / 1e8 for v in srf], '%.0f' % ((srf[-1] if srf else 0) / 1e8))
+    show('SOFR-IORB', spreads, '%.1f' % (spreads[-1] if spreads else 0))
+    show('bills周增', wow, '%.0f' % (wow[-1] if wow else 0))
+    def rank(vals, cur):
+        if not vals:
+            return '—'
+        return '%.0f%%' % (100.0 * sum(1 for v in vals if v <= cur) / len(vals))
+
+    print('\n当前阈值在历史里的位置：SRF %s 亿 → %s 分位；利差 %.0fbp → %s 分位；'
+          '短债周增 %.0f 亿 → %s 分位'
+          % ('%.0f' % (cfg['srf_stress_abs'] / 1e8), rank([v / 1e8 for v in srf],
+                                                          cfg['srf_stress_abs'] / 1e8),
+             cfg['spread_stress_bp'], rank(spreads, cfg['spread_stress_bp']),
+             cfg['bills_purchase_wow'] / 1e8, rank(wow, cfg['bills_purchase_wow'] / 1e8)))
+    print('\n建议（按 95 分位，取整；样本越短越不可靠）：')
+    if srf:
+        print('  "srf_stress_abs": %d' % (round(percentile([v / 1e8 for v in srf], 0.95) / 10) * 10 * 1e8))
+    if spreads:
+        print('  "spread_stress_bp": %.1f' % (round(percentile(spreads, 0.95) * 2) / 2))
+    if wow:
+        print('  "bills_purchase_wow": %d' % (round(percentile(wow, 0.95) / 10) * 10 * 1e8))
+
+
+def acquire_lock():
+    f = open(LOCK, 'w')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def span_days(series, backfill=False):
+    """回补窗口：睡了几周/几个月再开机，要按缺口补，不能永远只补 45 天"""
+    today = datetime.now(TZ).date()
+    daily = series.get('daily') or {}
+    if backfill or not daily:
+        return 400
+    try:
+        gap = (today - parse_date(max(daily))).days
+    except Exception:
+        return 400
+    if gap > 45:
+        return min(gap + 10, 900)     # 上限 900 天，避免一次拉太狠
+    return 45
+
+
+def collect(series, cfg, backfill=False):
+    """并行拉数据并合并；每个源独立失败，互不影响。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    today = datetime.now(TZ).date()
+    span = span_days(series, backfill)
+    start = (today - timedelta(days=span)).isoformat()
+    end = today.isoformat()
+    since = (today - timedelta(days=500)).isoformat()
+
+    tasks = [
+        ('srf', lambda: fetch_srf(start, end)),
+        ('sofr', lambda: fetch_rates('secured', 'sofr', 300)),
+        ('effr', lambda: fetch_rates('unsecured', 'effr', 300)),
+        ('obfr', lambda: fetch_rates('unsecured', 'obfr', 300)),
+        ('iorb', lambda: fetch_fred('IORB', since)),
+        ('rrp', lambda: fetch_fred('RRPONTSYD', since)),
+        ('reserves', lambda: fetch_fred('WRESBAL', since)),
+        ('tga', lambda: fetch_fred('WTREGEN', since)),
+        ('soma', fetch_soma),
+        ('btc', fetch_btc),
+        ('gold', fetch_gold_chain),
+        ('real10', lambda: fetch_fred('DFII10', since)),
+        ('dxy', lambda: fetch_fred('DTWEXBGS', since)),
+        ('ndx', lambda: fetch_fred('NASDAQ100', since)),
+    ]
+
+    results = {}
+    err = []
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        futs = {ex.submit(fn): name for name, fn in tasks}
+        for fut in futs:
+            name = futs[fut]
+            try:
+                results[name] = fut.result()
+            except Exception as e:
+                err.append('%s: %s' % (name, e))
+
+    failed = set(x.split(':')[0] for x in err)
+    ok = [n for n, _ in tasks if n not in failed]
+    gold = results.get('gold') or {}
+
+    merge_series(series, results.get('srf') or {}, results.get('sofr') or {},
+                 results.get('effr') or {}, results.get('obfr') or {},
+                 results.get('iorb') or {}, results.get('rrp') or {},
+                 results.get('reserves') or {}, results.get('tga') or {},
+                 results.get('soma') or {})
+    merge_prices(series, results.get('btc') or {}, gold,
+                 results.get('real10'), results.get('dxy'), results.get('ndx'))
+    prune(series)
+    return ok, err
+
+
+def main(argv):
+    dry = '--dry' in argv
+    render_only = '--render' in argv
+    backfill = '--backfill' in argv
+    calibrate = '--calibrate' in argv
+    offline = '--offline' in argv
+
+    cfg = load_config()
+    for d in (DIR,):
+        for fn in os.listdir(d) if os.path.isdir(d) else []:
+            if '.tmp' in fn:
+                try:
+                    os.remove(os.path.join(d, fn))
+                except OSError:
+                    pass
+
+    series = load_json(SERIES, empty_series())
+    state = load_json(STATE, {})
+    if not isinstance(series, dict):
+        series = empty_series()
+    if not isinstance(state, dict):
+        state = {}
+
+    # 单轮最多跑 10 分钟：卡死的进程不会永远占着锁、挡住后面每一轮
+    signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(600)
+
+    lock = None
+    if not dry:
+        lock = acquire_lock()
+        if lock is None:
+            print('另一个实例在跑，跳过')
+            return 0
+
+    try:
+        if calibrate:
+            print_calibration(series, cfg)
+            signal.alarm(0)
+            return 0
+
+        if render_only:
+            result = evaluate(series, cfg)
+            from liqpage import render
+            write_text_atomic(PAGE, render(series, state, cfg, result))
+            print('已重画：%s' % PAGE)
+            signal.alarm(0)
+            return 0
+
+        if offline:
+            online = False
+            ok, err = [], ['offline: --offline 手动跳过联网']
+        else:
+            online = network_ok()
+            if online:
+                ok, err = collect(series, cfg, backfill)
+            else:
+                ok, err = [], ['offline: 网络预检失败，本轮用缓存']
+        result = evaluate(series, cfg)
+        result['metrics']['offline'] = not online
+        result['metrics']['sources_ok'] = ok
+        result['metrics']['errors'] = err
+        note, reason, new_rules = should_notify(state, result)
+
+        streak = int(state.get('fail_streak') or 0)
+        streak = streak + 1 if err else 0
+        if not note and streak and streak % 3 == 0:
+            note, reason = True, '连续 %d 轮数据源异常' % streak
+
+        print('数据源 OK: %s' % (','.join(ok) or '无'))
+        if not online:
+            print('离线：本轮未联网，页面用缓存数据（健康区会标注）')
+        if err:
+            print('失败: %s' % '; '.join(err))
+        print('灯: %s  %s' % (result['light'], light_text(result['light'])))
+        print('通知: %s%s' % ('是' if note else '否', ('（%s）' % reason) if note else ''))
+        print(body_of(result))
+
+        if dry:
+            print('[dry] 不写文件')
+            return 0
+
+        today8 = datetime.now(TZ).strftime('%Y-%m-%d')
+        stale, stale_msg = stale_alert(state, result, today8)
+        if stale:
+            notify('美元流动性：SRF 数据中断', stale_msg)
+            state['last_stale_alert'] = today8
+
+        if note and cfg['notify']:
+            notify('美元流动性 %s：%s' % (result['data_date'] or '—', light_text(result['light'])),
+                   body_of(result, reason))
+
+        state['light'] = result['light']
+        state['data_date'] = result['data_date']
+        state['last_run'] = datetime.now(TZ).strftime('%Y-%m-%d %H:%M:%S')
+        state['active_rules'] = [r['id'] for r in result['rules']]
+        state['fail_streak'] = streak
+        state['last_err'] = '; '.join(err)[:400]
+        fired = state.get('fired') or {}
+        stamp = datetime.now(TZ).strftime('%Y-%m-%d %H:%M')
+        mm = result['metrics']
+        date_of = {'SRF_STRESS': mm.get('srf_max_date'),
+                   'SPREAD_STRESS': mm.get('spread_date'),
+                   'FOMC_WATCH': datetime.now(TZ).strftime('%Y-%m-%d')}
+        for r in new_rules:
+            fired['%s:%s' % (date_of.get(r['id']) or result['data_date'], r['id'])] = stamp
+        cut = (datetime.now(TZ).date() - timedelta(days=90)).isoformat()
+        state['fired'] = {k: v for k, v in fired.items() if k.split(':')[0] >= cut}
+
+        write_json_atomic(SERIES, series)
+        write_json_atomic(STATE, state)
+
+        from liqpage import render
+        write_text_atomic(PAGE, render(series, state, cfg, result))
+
+        log('light=%s data=%s srf=%.1fB spread=%s bills_wow=%s warn=%d err=%d' % (
+            result['light'], result['data_date'],
+            (result['metrics'].get('srf') or 0) / 1e9,
+            result['metrics'].get('spread_bp'), result['metrics'].get('bills_wow'),
+            len(result['rules']), len(err)))
+        with open(HEARTBEAT, 'w') as f:
+            f.write(str(int(time.time())))
+    finally:
+        signal.alarm(0)
+        if lock:
+            lock.close()
+
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
