@@ -129,35 +129,45 @@ def syi(v):
     return '%+.0f 亿' % (v / 1e8)
 
 
-def chart(rows, threshold):
+def chart(rows, threshold, unit_fmt=None):
+    """柱状图：左轴刻度 + 网格 + 阈值虚线 + 首尾日期"""
     if not rows:
-        return '<div class="empty">暂无 SRF 数据</div>'
-    W, HH, pad_l, pad_b = 900, 210, 8, 34
+        return '<div class="empty">暂无数据</div>'
+    fmt = unit_fmt or (lambda v: yi(v))
+    W, HH, pad_l, pad_b = 900, 210, 52, 34
     n = len(rows)
     peak = max([v for _, v in rows] + [threshold * 1.15]) or 1.0
-    bw = (W - pad_l * 2) / n
+    plot_h = HH - pad_b - 12
+    bw = (W - pad_l - 8) / n
     parts = []
+    # y 轴刻度（0 / 1/4 / 1/2 / 3/4 / 峰值）
+    for k in range(5):
+        v = peak * k / 4
+        y = HH - pad_b - (v / peak) * plot_h
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".55"/>'
+                     % (pad_l, y, W - 8, y))
+        parts.append('<text x="2" y="%.1f" fill="#8b949e" font-size="9">%s</text>'
+                     % (y + 3, fmt(v)))
     for i, (d, v) in enumerate(rows):
-        h = (v / peak) * (HH - pad_b - 12)
+        h = (v / peak) * plot_h
         x = pad_l + i * bw
         y = HH - pad_b - h
         color = '#d29922' if v >= threshold else '#2d6a9f'
         parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"/>'
-                     % (x + 0.5, y, max(bw - 1, 1), max(h, 1), color))
-    ty = HH - pad_b - (threshold / peak) * (HH - pad_b - 12)
-    parts.append('<line x1="0" y1="%.1f" x2="%d" y2="%.1f" stroke="#8b949e" '
-                 'stroke-dasharray="4 4" opacity=".55"/>' % (ty, W, ty))
-    parts.append('<text x="6" y="%.1f" fill="#8b949e" font-size="10">阈值 %s</text>'
-                 % (max(ty - 5, 11), yi(threshold)))
+                     % (x + 0.6, y, max(bw - 1.2, 1), max(h, 1), color))
+    # 零基线
+    parts.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#6e7681"/>'
+                 % (pad_l, HH - pad_b, W - 8, HH - pad_b))
+    ty = HH - pad_b - (threshold / peak) * plot_h
+    parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#d29922" '
+                 'stroke-dasharray="4 4" opacity=".8"/>' % (pad_l, ty, W - 8, ty))
+    parts.append('<text x="%d" y="%.1f" fill="#d29922" font-size="9" text-anchor="end">阈值 %s</text>'
+                 % (W - 10, max(ty - 4, 12), fmt(threshold)))
     parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>'
                  % (pad_l, HH - 10, rows[0][0]))
     parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
-                 % (W - pad_l, HH - 10, rows[-1][0]))
-    parts.append('<text x="%d" y="14" fill="#8b949e" font-size="10" text-anchor="end">峰值 %s</text>'
-                 % (W - 4, yi(peak)))
+                 % (W - 8, HH - 10, rows[-1][0]))
     return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
-
-
 
 
 def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
@@ -198,19 +208,33 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
         ty = Y(threshold)
         parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#d29922" '
                      'stroke-dasharray="4 4"/>' % (pad_l, ty, W - pad_l, ty))
-        parts.append('<text x="2" y="%.1f" fill="#d29922" font-size="9">阈 %s</text>'
-                     % (ty - 4, yfmt % threshold))
+        parts.append('<text x="%d" y="%.1f" fill="#d29922" font-size="9" text-anchor="end">阈 %s</text>'
+                     % (W - pad_l - 6, ty - 4, yfmt % threshold))
     poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
     parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.6"/>'
                  % (poly, color))
     lx, lv = pts[-1]
     parts.append('<circle cx="%.1f" cy="%.1f" r="2.6" fill="%s"/>' % (X(len(pts) - 1), Y(lv), color))
-    parts.append('<text x="%.1f" y="%.1f" fill="%s" font-size="10" text-anchor="end">%s</text>'
-                 % (X(len(pts) - 1) - 6, Y(lv) - 5, color, yfmt % lv))
+    parts.append('<text x="%d" y="12" fill="%s" font-size="10" text-anchor="end">末值 %s</text>'
+                 % (W - pad_l - 6, color, yfmt % lv))
     for ec, eps in (extra or []):
-        epoly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(eps))
+        # 第二条线用独立刻度：右侧再画一列标签，避免两条线量纲不同被压平
+        ev = [v for _, v in eps]
+        elo, ehi = min(ev), max(ev)
+        erng = (ehi - elo) or 1.0
+        elo -= erng * 0.1
+        ehi += erng * 0.1
+
+        def EY(v):
+            return HH - pad_b - (v - elo) / (ehi - elo) * (HH - pad_b - 14)
+
+        epoly = ' '.join('%.1f,%.1f' % (X(i), EY(v)) for i, (_, v) in enumerate(eps))
         parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.4" opacity=".9"/>'
                      % (epoly, ec))
+        for k in (0, 2, 4):
+            v = elo + (ehi - elo) * k / 4
+            parts.append('<text x="%d" y="%.1f" fill="%s" font-size="9" text-anchor="end">%s</text>'
+                         % (W - 2, EY(v) + 3, ec, yfmt % v))
     parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, pts[0][0]))
     parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
                  % (W - pad_l, HH - 8, lx))
@@ -255,12 +279,15 @@ def multi_line(series_list, max_n=120):
     # 基准线 100
     parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#6e7681" stroke-dasharray="3 3"/>'
                  % (pad_l, Y(100), W - pad_l, Y(100)))
-    lx = 4
     for label, color, pts in out:
         poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
         parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.5"/>' % (poly, color))
-        parts.append('<text x="%d" y="%d" fill="%s" font-size="10">■ %s</text>' % (lx, 14, color, label))
-        lx += 8 + len(label) * 11
+    # 右上角统一列末值（分色），避免贴线标签互相重叠
+    segs = ''.join('<tspan fill="%s">%s %.0f</tspan>%s'
+                   % (color, label, pts[-1][1], '　' if i < len(out) - 1 else '')
+                   for i, (label, color, pts) in enumerate(out))
+    parts.append('<text x="%d" y="12" font-size="10" text-anchor="end" fill="#8b949e">末值 %s</text>'
+                 % (W - pad_l - 6, segs))
     d0 = out[0][2][0][0]
     d1 = out[0][2][-1][0]
     parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, d0))
@@ -291,13 +318,12 @@ def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
         cells.append('<rect x="%.1f" y="10" width="%.1f" height="16" rx="2" fill="%s" opacity=".85"/>'
                      % (4 + len(cells) * 10, 8.0, c))
     W = max(900, len(cells) * 10 + 12)
-    leg = ('<text x="12" y="44" fill="#8b949e" font-size="9">'
-           '■ 平静　■ SRF 或利差告警　■ 双重告警　（每天一列，近 %d 个交易日，按数据回算）</text>' % len(days))
-    out = '<svg viewBox="0 0 %d 46">%s%s</svg>' % (W, ''.join(cells), leg)
-    out = out.replace('■', '<tspan fill="#2d6a9f">■</tspan>', 1)
-    out = out.replace('■', '<tspan fill="#d29922">■</tspan>', 1)
-    out = out.replace('■', '<tspan fill="#f85149">■</tspan>', 1)
-    return out
+    leg = ('<text x="12" y="44" font-size="9" fill="#8b949e">'
+           '<tspan fill="#2d6a9f">■</tspan> 平静　'
+           '<tspan fill="#d29922">■</tspan> SRF/利差告警　'
+           '<tspan fill="#f85149">■</tspan> 双重告警　'
+           '（每天一列，近 %d 个交易日，按数据回算）</text>' % len(days))
+    return '<svg viewBox="0 0 %d 46">%s%s</svg>' % (W, ''.join(cells), leg)
 
 
 
@@ -402,7 +428,7 @@ def render(series, state, cfg, result):
                    '尾部明显高于中位，说明有机构在付高价借钱' if p99 - med >= 0.05
                    else '尾部与中位接近，资金分布正常'))
 
-    pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-60:]
+    pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-30:]
     svg = chart(pts, cfg['srf_stress_abs'])
 
     # 图表：利差折线 / 资产归一化 / 状态带 / 周度双线与短债柱
@@ -412,7 +438,7 @@ def render(series, state, cfg, result):
         if r.get('sofr') is not None and r.get('iorb') is not None:
             spread_pts.append((d, round((r['sofr'] - r['iorb']) * 100, 1)))
     spread_chart = line_chart(spread_pts, threshold=cfg['spread_stress_bp'],
-                              color='#58a6ff', yfmt='%.0f')
+                              color='#58a6ff', yfmt='%+.1f')
 
     prices = series.get('prices') or {}
 
@@ -550,9 +576,13 @@ def render(series, state, cfg, result):
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
             '这里只提供证据，不下结论。</div>',
-            '<h3 class="cap">金/币/纳指近 120 日走势（起点=100：谁先抬头，一眼看「金先动」）</h3>', asset_chart,
+            '<h3 class="cap">金/币/纳指近 120 日走势（起点=100）　'
+            '<span style="color:#d29922">■</span> 黄金　'
+            '<span style="color:#58a6ff">■</span> BTC　'
+            '<span style="color:#8b949e">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
+            asset_chart,
             '<h2>二、资金面图</h2>',
-            '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线）</h3>', svg,
+            '<h3 class="cap">SRF 每日用量（近 30 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
             '<h3 class="cap">近 90 个交易日状态带（每天一列，按 SRF 峰值与利差回算）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
@@ -564,7 +594,9 @@ def render(series, state, cfg, result):
             daily_tables,
 
             '<h2>四、周度（H.4.1 / SOMA）</h2>',
-            '<h3 class="cap">准备金（金线）与 TGA（蓝线），单位万亿，近 36 周</h3>', week_line,
+            '<h3 class="cap">准备金与 TGA（近 36 周）　'
+            '<span style="color:#d29922">■</span> 准备金（左轴）　'
+            '<span style="color:#58a6ff">■</span> TGA（右轴）</h3>', week_line,
             '<h3 class="cap">SOMA 短债周增（单位亿，虚线=150 亿触发线，与判灯同口径折算）</h3>', bills_chart,
             '<table><tr><th>截至日</th><th>准备金</th><th>TGA</th><th>bills</th>'
             '<th>SOMA 总量</th><th>短债周增</th></tr>%s</table>' % ''.join(wrows),
