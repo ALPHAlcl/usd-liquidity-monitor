@@ -620,7 +620,8 @@ def evaluate(series, cfg):
                     break
         soma_now = weekly[bills_day].get('soma_total') if bills_day else None
     rrp, _ = value_at(daily, today, 'rrp')
-    metrics.update(reserves=reserves, tga=tga, bills=bills, bills_prev=bills_prev, rrp=rrp)
+    metrics.update(reserves=reserves, tga=tga, bills=bills, bills_prev=bills_prev, rrp=rrp,
+                   bills_day=bills_day)
 
     # 周度数据超过 21 天没更新 → 视为不可用，避免拿旧数当现状
     weekly_stale = False

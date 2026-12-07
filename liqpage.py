@@ -78,6 +78,8 @@ border-radius:4px;font-size:12px}
 .steps li{margin:4px 0}
 .note{color:var(--dim);font-size:11.5px;margin:8px 0 0;line-height:1.7}
 .cap{color:var(--dim);font-size:12px;font-weight:600;margin:16px 0 6px;letter-spacing:.03em}
+.more summary{color:var(--dim);font-size:12px;cursor:pointer;margin:8px 0 2px;user-select:none}
+.more table{margin-top:4px}
 .limits{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px 20px;font-size:13px}
 .limits dt{color:var(--ylw);font-weight:600;margin-top:12px}
 .limits dt:first-child{margin-top:0}
@@ -169,7 +171,7 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
         extra = [(c, ps) for c, ps in extra if ps]
     if not pts:
         return '<div class="empty">暂无数据</div>'
-    W, HH, pad_l, pad_b = 900, 180, 8, 30
+    W, HH, pad_l, pad_b = 900, 180, 40, 30
     vals = [v for _, v in pts] + [v for _, ps in (extra or []) for _, v in ps]
     lo, hi = min(vals), max(vals)
     if threshold is not None:
@@ -190,14 +192,14 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
         y = Y(v)
         parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".6"/>'
                      % (pad_l, y, W - pad_l, y))
-        parts.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="9">%s</text>'
-                     % (W - pad_l + 2, y + 3, yfmt % v))
+        parts.append('<text x="2" y="%.1f" fill="#8b949e" font-size="9">%s</text>'
+                     % (y + 3, yfmt % v))
     if threshold is not None:
         ty = Y(threshold)
         parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#d29922" '
                      'stroke-dasharray="4 4"/>' % (pad_l, ty, W - pad_l, ty))
-        parts.append('<text x="%d" y="%.1f" fill="#d29922" font-size="9">阈值 %s</text>'
-                     % (pad_l + 2, ty - 4, yfmt % threshold))
+        parts.append('<text x="2" y="%.1f" fill="#d29922" font-size="9">阈 %s</text>'
+                     % (ty - 4, yfmt % threshold))
     poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
     parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.6"/>'
                  % (poly, color))
@@ -228,7 +230,7 @@ def multi_line(series_list, max_n=120):
         out.append((label, color, [(d, v / base * 100) for d, v in pairs]))
     if not out:
         return '<div class="empty">暂无资产数据</div>'
-    W, HH, pad_l, pad_b = 900, 180, 8, 30
+    W, HH, pad_l, pad_b = 900, 180, 40, 30
     allv = [v for _, _, pts in out for _, v in pts]
     lo, hi = min(allv), max(allv)
     rng = (hi - lo) or 1.0
@@ -248,8 +250,8 @@ def multi_line(series_list, max_n=120):
         y = Y(v)
         parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".6"/>'
                      % (pad_l, y, W - pad_l, y))
-        parts.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="9">%.0f</text>'
-                     % (W - pad_l + 2, y + 3, v))
+        parts.append('<text x="2" y="%.1f" fill="#8b949e" font-size="9">%.0f</text>'
+                     % (y + 3, v))
     # 基准线 100
     parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#6e7681" stroke-dasharray="3 3"/>'
                  % (pad_l, Y(100), W - pad_l, Y(100)))
@@ -413,6 +415,20 @@ def render(series, state, cfg, result):
                               color='#58a6ff', yfmt='%.0f')
 
     prices = series.get('prices') or {}
+
+    fresh = []
+    if m.get('srf_latest'):
+        fresh.append('SRF 至 %s%s' % (m['srf_latest'],
+                                      '（仅上午场）' if m.get('srf_partial') else ''))
+    if m.get('spread_date'):
+        fresh.append('利差 %s' % m['spread_date'])
+    if m.get('bills_day'):
+        fresh.append('周度 %s' % m['bills_day'])
+    if prices:
+        fresh.append('行情 %s' % max(prices))
+    fresh_html = ('<div class="note">数据截至：%s —— 每项数据都有自己的发布日期'
+                  '（SOFR 晚一天、周度按周更新），别拿旧数比新数。</div>'
+                  % ' · '.join(fresh)) if fresh else ''
     def pp(field, n=120):
         ds = sorted(dd for dd in prices if prices[dd].get(field) is not None)
         return [(dd, prices[dd][field]) for dd in ds[-n:]]
@@ -489,6 +505,15 @@ def render(series, state, cfg, result):
         if b is not None:
             prev_bills, prev_bills_day = b, d
 
+    th = '<tr><th>日期</th><th>SRF</th><th>SOFR</th><th>IORB</th><th>利差(bp)</th><th>RRP</th></tr>'
+    if len(drows) > 10:
+        daily_tables = ('<table>%s%s</table>'
+                        '<details class="more" open><summary>▾ 折叠更早 %d 天（点一下收起）</summary>'
+                        '<table>%s%s</table></details>'
+                        % (th, ''.join(drows[:10]), len(drows) - 10, th, ''.join(drows[10:])))
+    else:
+        daily_tables = '<table>%s%s</table>' % (th, ''.join(drows))
+
     fired = state.get('fired') or {}
     keys = sorted(fired, reverse=True)[:15]
     frows = ''.join('<li>%s · <b>%s</b></li>'
@@ -521,7 +546,7 @@ def render(series, state, cfg, result):
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
     body = [summary_block(result, cfg),
-            '<h2>一、当前状态</h2>', cards, asset_cards,
+            '<h2>一、当前状态</h2>', cards, fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
             '这里只提供证据，不下结论。</div>',
@@ -536,8 +561,8 @@ def render(series, state, cfg, result):
             '（北京次日凌晨 1:30 左右）。② SOFR 由纽约联储在<b>下一个交易日</b>发布，所以最新一行常只有 SRF、'
             '没有 SOFR 和利差——是发布节奏，不是缺数据（周五的 SOFR 要等下周一）。'
             '③ 周末没有 SRF 操作，表里就没有周六周日的行。④ 黄色 = 超过 200 亿挤压线。%s</div>' % tail,
-            '<table><tr><th>日期</th><th>SRF</th><th>SOFR</th><th>IORB</th>'
-            '<th>利差(bp)</th><th>RRP</th></tr>%s</table>' % ''.join(drows),
+            daily_tables,
+
             '<h2>四、周度（H.4.1 / SOMA）</h2>',
             '<h3 class="cap">准备金（金线）与 TGA（蓝线），单位万亿，近 36 周</h3>', week_line,
             '<h3 class="cap">SOMA 短债周增（单位亿，虚线=150 亿触发线，与判灯同口径折算）</h3>', bills_chart,
