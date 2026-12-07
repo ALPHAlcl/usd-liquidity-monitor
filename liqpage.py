@@ -77,6 +77,7 @@ border-radius:4px;font-size:12px}
 .steps{margin:6px 0 0;padding-left:20px}
 .steps li{margin:4px 0}
 .note{color:var(--dim);font-size:11.5px;margin:8px 0 0;line-height:1.7}
+.cap{color:var(--dim);font-size:12px;font-weight:600;margin:16px 0 6px;letter-spacing:.03em}
 .limits{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px 20px;font-size:13px}
 .limits dt{color:var(--ylw);font-weight:600;margin-top:12px}
 .limits dt:first-child{margin-top:0}
@@ -153,6 +154,149 @@ def chart(rows, threshold):
     parts.append('<text x="%d" y="14" fill="#8b949e" font-size="10" text-anchor="end">峰值 %s</text>'
                  % (W - 4, yi(peak)))
     return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
+
+
+
+
+def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
+                extra=None):
+    """通用折线图：网格 + 首尾日期 + 末点数值 + 可选阈值虚线 + 可选第二条线"""
+    if max_n and len(pts) > max_n:
+        pts = pts[-max_n:]
+    pts = [(d, v) for d, v in pts if v is not None]
+    if extra:
+        extra = [(c, [(d, v) for d, v in ps if v is not None]) for c, ps in extra]
+        extra = [(c, ps) for c, ps in extra if ps]
+    if not pts:
+        return '<div class="empty">暂无数据</div>'
+    W, HH, pad_l, pad_b = 900, 180, 8, 30
+    vals = [v for _, v in pts] + [v for _, ps in (extra or []) for _, v in ps]
+    lo, hi = min(vals), max(vals)
+    if threshold is not None:
+        lo, hi = min(lo, threshold), max(hi, threshold)
+    rng = (hi - lo) or 1.0
+    lo -= rng * 0.1
+    hi += rng * 0.1
+
+    def X(i):
+        return pad_l + i * (W - pad_l * 2) / (len(pts) - 1 if len(pts) > 1 else 1)
+
+    def Y(v):
+        return HH - pad_b - (v - lo) / (hi - lo) * (HH - pad_b - 14)
+
+    parts = []
+    for k in range(5):
+        v = lo + (hi - lo) * k / 4
+        y = Y(v)
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".6"/>'
+                     % (pad_l, y, W - pad_l, y))
+        parts.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="9">%s</text>'
+                     % (W - pad_l + 2, y + 3, yfmt % v))
+    if threshold is not None:
+        ty = Y(threshold)
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#d29922" '
+                     'stroke-dasharray="4 4"/>' % (pad_l, ty, W - pad_l, ty))
+        parts.append('<text x="%d" y="%.1f" fill="#d29922" font-size="9">阈值 %s</text>'
+                     % (pad_l + 2, ty - 4, yfmt % threshold))
+    poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
+    parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.6"/>'
+                 % (poly, color))
+    lx, lv = pts[-1]
+    parts.append('<circle cx="%.1f" cy="%.1f" r="2.6" fill="%s"/>' % (X(len(pts) - 1), Y(lv), color))
+    parts.append('<text x="%.1f" y="%.1f" fill="%s" font-size="10" text-anchor="end">%s</text>'
+                 % (X(len(pts) - 1) - 6, Y(lv) - 5, color, yfmt % lv))
+    for ec, eps in (extra or []):
+        epoly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(eps))
+        parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.4" opacity=".9"/>'
+                     % (epoly, ec))
+    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, pts[0][0]))
+    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
+                 % (W - pad_l, HH - 8, lx))
+    return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
+
+
+def multi_line(series_list, max_n=120):
+    """多资产归一化折线（起点=100）"""
+    out = []
+    for label, color, pairs in series_list:
+        if max_n and len(pairs) > max_n:
+            pairs = pairs[-max_n:]
+        pairs = [(d, v) for d, v in pairs if v is not None]
+        if len(pairs) < 2:
+            continue
+        base = pairs[0][1] or 1.0
+        out.append((label, color, [(d, v / base * 100) for d, v in pairs]))
+    if not out:
+        return '<div class="empty">暂无资产数据</div>'
+    W, HH, pad_l, pad_b = 900, 180, 8, 30
+    allv = [v for _, _, pts in out for _, v in pts]
+    lo, hi = min(allv), max(allv)
+    rng = (hi - lo) or 1.0
+    lo -= rng * 0.08
+    hi += rng * 0.08
+    n = max(len(pts) for _, _, pts in out)
+
+    def X(i):
+        return pad_l + i * (W - pad_l * 2) / (n - 1 if n > 1 else 1)
+
+    def Y(v):
+        return HH - pad_b - (v - lo) / (hi - lo) * (HH - pad_b - 14)
+
+    parts = []
+    for k in range(5):
+        v = lo + (hi - lo) * k / 4
+        y = Y(v)
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".6"/>'
+                     % (pad_l, y, W - pad_l, y))
+        parts.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="9">%.0f</text>'
+                     % (W - pad_l + 2, y + 3, v))
+    # 基准线 100
+    parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#6e7681" stroke-dasharray="3 3"/>'
+                 % (pad_l, Y(100), W - pad_l, Y(100)))
+    lx = 4
+    for label, color, pts in out:
+        poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
+        parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.5"/>' % (poly, color))
+        parts.append('<text x="%d" y="%d" fill="%s" font-size="10">■ %s</text>' % (lx, 14, color, label))
+        lx += 8 + len(label) * 11
+    d0 = out[0][2][0][0]
+    d1 = out[0][2][-1][0]
+    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, d0))
+    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
+                 % (W - pad_l, HH - 8, d1))
+    return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
+
+
+def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
+    """近 N 日状态条带（按 SRF 峰值/利差回算；不含买债信号）"""
+    days = sorted(d for d in daily
+                  if daily[d].get('srf') is not None or daily[d].get('sofr') is not None)[-max_n:]
+    cells = []
+    for d in days:
+        r = daily[d]
+        srf = r.get('srf') or 0
+        sp = None
+        if r.get('sofr') is not None and r.get('iorb') is not None:
+            sp = (r['sofr'] - r['iorb']) * 100
+        if srf >= srf_abs and (sp is not None and sp >= spread_abs):
+            c = '#f85149'
+        elif srf >= srf_abs:
+            c = '#d29922'
+        elif sp is not None and sp >= spread_abs:
+            c = '#d29922'
+        else:
+            c = '#2d6a9f'
+        cells.append('<rect x="%.1f" y="10" width="%.1f" height="16" rx="2" fill="%s" opacity=".85"/>'
+                     % (4 + len(cells) * 10, 8.0, c))
+    W = max(900, len(cells) * 10 + 12)
+    leg = ('<text x="12" y="44" fill="#8b949e" font-size="9">'
+           '■ 平静　■ SRF 或利差告警　■ 双重告警　（每天一列，近 %d 个交易日，按数据回算）</text>' % len(days))
+    out = '<svg viewBox="0 0 %d 46">%s%s</svg>' % (W, ''.join(cells), leg)
+    out = out.replace('■', '<tspan fill="#2d6a9f">■</tspan>', 1)
+    out = out.replace('■', '<tspan fill="#d29922">■</tspan>', 1)
+    out = out.replace('■', '<tspan fill="#f85149">■</tspan>', 1)
+    return out
+
 
 
 def badge(light):
@@ -259,6 +403,51 @@ def render(series, state, cfg, result):
     pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-60:]
     svg = chart(pts, cfg['srf_stress_abs'])
 
+    # 图表：利差折线 / 资产归一化 / 状态带 / 周度双线与短债柱
+    spread_pts = []
+    for d in dkeys[-60:]:
+        r = daily[d]
+        if r.get('sofr') is not None and r.get('iorb') is not None:
+            spread_pts.append((d, round((r['sofr'] - r['iorb']) * 100, 1)))
+    spread_chart = line_chart(spread_pts, threshold=cfg['spread_stress_bp'],
+                              color='#58a6ff', yfmt='%.0f')
+
+    prices = series.get('prices') or {}
+    def pp(field, n=120):
+        ds = sorted(dd for dd in prices if prices[dd].get(field) is not None)
+        return [(dd, prices[dd][field]) for dd in ds[-n:]]
+    asset_chart = multi_line([('黄金', '#d29922', pp('gold')),
+                              ('BTC', '#58a6ff', pp('btc')),
+                              ('纳指100', '#8b949e', pp('ndx'))])
+
+    band_chart = status_band(daily, 90, cfg['srf_stress_abs'], cfg['spread_stress_bp'])
+
+    res_pts = [(d, weekly[d]['reserves'] / 1e12) for d in wkeys
+               if weekly[d].get('reserves') is not None][-36:]
+    tga_pts = [(d, weekly[d]['tga'] / 1e12) for d in wkeys
+               if weekly[d].get('tga') is not None][-36:]
+    week_line = line_chart(res_pts, None, '#d29922', '%.2f',
+                           extra=[('#58a6ff', tga_pts)])
+
+    bills_pts = []
+    prev_b = None
+    prev_bd = None
+    for d in wkeys:
+        b = weekly[d].get('bills')
+        if b is None:
+            continue
+        if prev_b is not None:
+            try:
+                gap = (datetime.strptime(d, '%Y-%m-%d')
+                       - datetime.strptime(prev_bd, '%Y-%m-%d')).days
+            except Exception:
+                gap = 7
+            weeks = max(1, int(round(gap / 7.0)))
+            if 4 <= gap <= 60:
+                bills_pts.append((d, (b - prev_b) / weeks))
+        prev_b, prev_bd = b, d
+    bills_chart = chart(bills_pts[-36:], cfg['bills_purchase_wow'])
+
     drows = []
     for d in reversed(dkeys[-22:]):          # 约一个月的交易日
         r = daily[d]
@@ -336,7 +525,11 @@ def render(series, state, cfg, result):
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
             '这里只提供证据，不下结论。</div>',
-            '<h2>二、SRF 每日用量（近 60 个交易日）</h2>', svg,
+            '<h3 class="cap">金/币/纳指近 120 日走势（起点=100：谁先抬头，一眼看「金先动」）</h3>', asset_chart,
+            '<h2>二、资金面图</h2>',
+            '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线）</h3>', svg,
+            '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
+            '<h3 class="cap">近 90 个交易日状态带（每天一列，按 SRF 峰值与利差回算）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
             '<div class="note">先看这四条，再看数字：① SRF 每天两场（美东 8:15 / 13:30），'
             '北京时间晚上看到的当天数字<b>可能只是上午场</b>（会标「仅上午场」），完整值要等下午场'
@@ -346,6 +539,8 @@ def render(series, state, cfg, result):
             '<table><tr><th>日期</th><th>SRF</th><th>SOFR</th><th>IORB</th>'
             '<th>利差(bp)</th><th>RRP</th></tr>%s</table>' % ''.join(drows),
             '<h2>四、周度（H.4.1 / SOMA）</h2>',
+            '<h3 class="cap">准备金（金线）与 TGA（蓝线），单位万亿，近 36 周</h3>', week_line,
+            '<h3 class="cap">SOMA 短债周增（单位亿，虚线=150 亿触发线，与判灯同口径折算）</h3>', bills_chart,
             '<table><tr><th>截至日</th><th>准备金</th><th>TGA</th><th>bills</th>'
             '<th>SOMA 总量</th><th>短债周增</th></tr>%s</table>' % ''.join(wrows),
             '<div class="note">注：准备金与 TGA 来自 H.4.1，是<b>截至周三那一周的周平均值</b>（不是时点值）；'

@@ -48,6 +48,7 @@ SRF 用量飙升 → 联储临时接盘 → 准备金/RRP 缓冲耗尽 → 被�
 仓库自带 GitHub Actions 工作流，**不用自己的电脑常开**：
 
 - 每 30 分钟自动拉数据、判规则、重新生成面板
+- 面板自带 6 张自绘 SVG 图（SRF 柱状、利差折线、金/币/纳指归一化走势、90 日状态带、准备金/TGA、短债周增），无外部 JS/CDN
 - 面板自动发布到 GitHub Pages，人人可看：
   - 面板：https://alphalcl.github.io/usd-liquidity-monitor/
   - 回测：https://alphalcl.github.io/usd-liquidity-monitor/backtest.html
