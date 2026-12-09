@@ -1,0 +1,122 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>美元流动性 · 规则回测</title><style>
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--dim:#8b949e;
+--grn:#3fb950;--ylw:#d29922;--red:#f85149;--gry:#6e7681}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--tx);
+font:14px/1.6 -apple-system,"PingFang SC","Helvetica Neue",sans-serif}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:28px 0 10px;color:var(--dim);font-weight:600;letter-spacing:.04em}
+.sub{color:var(--dim);font-size:12px}
+.badge{display:inline-block;padding:3px 10px;border-radius:20px;font-size:13px;
+font-weight:600;margin-left:8px;vertical-align:2px}
+.b-grn{background:rgba(63,185,80,.15);color:var(--grn)}
+.b-ylw{background:rgba(210,153,34,.15);color:var(--ylw)}
+.b-red{background:rgba(248,81,73,.15);color:var(--red)}
+.b-gry{background:rgba(110,118,129,.2);color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}
+.k{color:var(--dim);font-size:12px}
+.v{font-size:22px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+.n{color:var(--dim);font-size:11px;margin-top:2px}
+table{width:100%;border-collapse:collapse;background:var(--card);
+border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:13px}
+th,td{padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd);
+font-variant-numeric:tabular-nums}
+th{color:var(--dim);font-weight:500;font-size:12px}
+th:first-child,td:first-child{text-align:left}
+tr:last-child td{border-bottom:none}
+.hi{color:var(--ylw)}.hot{color:var(--red)}.ok{color:var(--grn)}
+ul.rules{margin:0;padding-left:18px}
+ul.rules li{margin:6px 0}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;font-size:11px;margin-right:8px}
+.p-warn{background:rgba(210,153,34,.18);color:var(--ylw)}
+.p-trig{background:rgba(248,81,73,.18);color:var(--red)}
+.p-info{background:rgba(139,148,158,.18);color:var(--dim)}
+.p-sig{background:rgba(63,185,80,.18);color:var(--grn)}
+.foot{margin-top:28px;color:var(--dim);font-size:11px;line-height:1.9}
+svg{display:block;width:100%;height:auto;background:var(--card);
+border:1px solid var(--bd);border-radius:10px}
+.empty{color:var(--dim);padding:16px;background:var(--card);border-radius:10px}
+.stale{margin-top:12px;padding:10px 14px;border-radius:8px;font-size:12px;
+background:rgba(210,153,34,.12);color:var(--ylw);border:1px solid rgba(210,153,34,.3)}
+.help{background:var(--card);border:1px solid var(--bd);border-radius:10px;
+padding:16px 20px;font-size:13.5px;line-height:1.85}
+.help h3{font-size:14px;margin:18px 0 6px;color:var(--tx)}
+.help h3:first-child{margin-top:0}
+.help p{margin:6px 0}
+.help b{color:var(--tx)}
+.help .q{color:var(--dim)}
+.help table{font-size:12.5px;margin:10px 0}
+.help th{text-align:left;white-space:nowrap}
+.help code{background:#0d1117;border:1px solid var(--bd);padding:1px 5px;
+border-radius:4px;font-size:12px}
+.help td{text-align:left;vertical-align:top}
+.help td:first-child{white-space:nowrap;color:var(--tx)}
+.ok2{color:var(--grn)}.bad{color:var(--red)}
+.steps{margin:6px 0 0;padding-left:20px}
+.steps li{margin:4px 0}
+.note{color:var(--dim);font-size:11.5px;margin:8px 0 0;line-height:1.7}
+.limits{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px 20px;font-size:13px}
+.limits dt{color:var(--ylw);font-weight:600;margin-top:12px}
+.limits dt:first-child{margin-top:0}
+.limits dd{margin:4px 0 0;color:var(--dim);line-height:1.8}
+.summary{background:linear-gradient(180deg,rgba(88,166,255,.10),rgba(88,166,255,.03));
+border:1px solid #1f3b5c;border-radius:10px;padding:16px 20px;margin-top:18px;font-size:14px;line-height:1.9}
+.summary .tag{color:#58a6ff;font-size:12px;letter-spacing:.08em;font-weight:600}
+.src{color:var(--dim);font-size:11.5px;margin-top:8px}
+@media print{
+  body{background:#fff;color:#111;padding:0}
+  .wrap{max-width:none}
+  h1,h2{color:#111}.sub,.foot,.n,.k,.q{color:#555}
+  .card,table,svg,.help,.summary{background:#fff;border-color:#ccc}
+  th,td{border-color:#ddd}
+  .badge{border:1px solid #999}
+  a{color:#111}
+  h2{page-break-after:avoid}
+  table,.help,.card{page-break-inside:avoid}
+}
+</style></head><body><div class="wrap">
+<h1>规则回测：SRF→RMP 剧本在历史上管用吗？</h1>
+<div class="sub">事件区间 2022-02-07 ~ 2026-12-01 · SRF 数据自 2021-12（5 年） · 生成于 2026-12-05 00:52</div>
+
+<h2>结论（先说答案，数字由本次回测实时生成）</h2>
+<div class="help">
+<p>1. <b>「挤压时金强于币」成立</b>：SRF 放量 5 次，之后 60 日黄金中位 +15.1%、BTC -10.5%。</p>
+<p>2. <b>「买短债 = 市场底」未获支持</b>：触发 6 次，之后 60 日黄金中位 -9.5%、BTC -16.6%。</p>
+<p>3. <b>背离信号短线无效</b>：金/币涨、纳指跌出现 57 次，BTC 20 日中位 -2.7%（37% 上涨，n=57）（抛硬币水平）；60 日 +0.3%。</p>
+<p>4. <b>「强背离更强」未验证</b>：金−纳指差 ≥ 8pp 的 32 次，60 日黄金中位 +3.5%，普通背离为 +3.4%——海耶斯「越强下注越大」在这段数据里没有体现。</p>
+</div>
+
+<h2>一、每个规则触发后，金和币怎么走</h2>
+<table><tr><th>规则</th><th>触发次数</th><th>黄金 5 日</th><th>BTC 5 日</th>
+<th>黄金 20 日</th><th>BTC 20 日</th><th>黄金 60 日</th><th>BTC 60 日</th></tr>
+<tr><td>SRF 放量</td><td>5</td><td>-0.4%（20%↑，n=5）</td><td>+0.2%（60%↑，n=5）</td><td>+4.2%（100%↑，n=4）</td><td>-2.3%（50%↑，n=4）</td><td>+15.1%（75%↑，n=4）</td><td>-10.5%（25%↑，n=4）</td></tr><tr><td>利差走阔</td><td>12</td><td>-0.1%（45%↑，n=11）</td><td>+0.1%（55%↑，n=11）</td><td>+3.4%（91%↑，n=11）</td><td>-0.5%（45%↑，n=11）</td><td>+13.3%（82%↑，n=11）</td><td>-18.1%（27%↑，n=11）</td></tr><tr><td>联储买短债</td><td>6</td><td>-2.2%（33%↑，n=6）</td><td>-0.2%（50%↑，n=6）</td><td>-4.1%（33%↑，n=6）</td><td>+5.6%（67%↑，n=6）</td><td>-9.5%（33%↑，n=6）</td><td>-16.6%（33%↑，n=6）</td></tr><tr><td>背离信号（金涨纳指跌）</td><td>57</td><td>+0.7%（60%↑，n=57）</td><td>-0.5%（46%↑，n=57）</td><td>+1.9%（65%↑，n=57）</td><td>-2.7%（37%↑，n=57）</td><td>+3.4%（61%↑，n=57）</td><td>+0.3%（53%↑，n=57）</td></tr><tr><td>强背离（金−纳指差 ≥ 8pp）</td><td>32</td><td>+0.6%（56%↑，n=32）</td><td>-0.7%（47%↑，n=32）</td><td>+1.4%（56%↑，n=32）</td><td>-0.7%（44%↑，n=32）</td><td>+3.5%（59%↑，n=32）</td><td>+0.2%（53%↑，n=32）</td></tr></table>
+<div class="note">格子里是「中位数收益（上涨概率，样本数）」。样本很小，不要当统计结论看。</div>
+
+<h2>二、最近 40 次触发明细</h2>
+<table><tr><th>日期</th><th>规则</th><th>SRF 5 日峰值</th><th>利差 bp(T-1)</th><th>bills 周增</th>
+<th>黄金 20 日</th><th>BTC 20 日</th><th>黄金 60 日</th><th>BTC 60 日</th></tr>
+<tr><td>2026-12-01</td><td>SOFR 高于 IORB</td><td>417 亿</td><td>+13.0</td><td>+53 亿</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr><td>2026-11-27</td><td>SRF 用量放大</td><td>232 亿</td><td>+5.0</td><td>+53 亿</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr><td>2026-09-04</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+1.0</td><td>+64 亿</td><td>-3.9%</td><td>+6.0%</td><td>-11.0%</td><td>-2.8%</td></tr><tr><td>2026-09-01</td><td>金涨纳指跌（背离买入信号）</td><td>1 亿</td><td>+3.0</td><td>+42 亿</td><td>+0.6%</td><td>+11.9%</td><td>-10.1%</td><td>+0.2%</td></tr><tr><td>2026-08-11</td><td>金涨纳指跌（背离买入信号）</td><td>1 亿</td><td>-2.0</td><td>+104 亿</td><td>+1.9%</td><td>+23.6%</td><td>-4.2%</td><td>+30.5%</td></tr><tr><td>2026-08-06</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>-1.0</td><td>+104 亿</td><td>+8.7%</td><td>+22.9%</td><td>-2.5%</td><td>+33.3%</td></tr><tr><td>2026-07-14</td><td>金涨纳指跌（背离买入信号）</td><td>1 亿</td><td>-5.0</td><td>+100 亿</td><td>+0.1%</td><td>-2.3%</td><td>+7.6%</td><td>+18.8%</td></tr><tr><td>2026-05-14</td><td>联储买短债</td><td>1 亿</td><td>-6.0</td><td>+152 亿</td><td>-4.3%</td><td>-20.9%</td><td>-14.0%</td><td>-23.1%</td></tr><tr><td>2026-04-09</td><td>联储买短债</td><td>1 亿</td><td>-6.0</td><td>+161 亿</td><td>-4.0%</td><td>+5.6%</td><td>-9.2%</td><td>-12.1%</td></tr><tr><td>2026-03-26</td><td>联储买短债</td><td>0 亿</td><td>-1.0</td><td>+161 亿</td><td>+9.0%</td><td>+8.7%</td><td>+3.2%</td><td>+12.4%</td></tr><tr><td>2026-03-18</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+0.0</td><td>+147 亿</td><td>-0.4%</td><td>+1.0%</td><td>-6.1%</td><td>+8.7%</td></tr><tr><td>2026-03-09</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+0.0</td><td>+148 亿</td><td>-13.4%</td><td>-3.5%</td><td>-8.5%</td><td>+17.2%</td></tr><tr><td>2026-03-04</td><td>金涨纳指跌（背离买入信号）</td><td>90 亿</td><td>+5.0</td><td>+160 亿</td><td>-12.2%</td><td>-2.9%</td><td>-11.1%</td><td>+8.1%</td></tr><tr><td>2026-02-26</td><td>联储买短债</td><td>0 亿</td><td>+2.0</td><td>+160 亿</td><td>-7.0%</td><td>+5.6%</td><td>-9.8%</td><td>+14.6%</td></tr><tr><td>2026-02-25</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+2.0</td><td>+80 亿</td><td>-3.5%</td><td>+8.7%</td><td>-9.7%</td><td>+15.7%</td></tr><tr><td>2026-02-20</td><td>金涨纳指跌（背离买入信号）</td><td>305 亿</td><td>+2.0</td><td>+80 亿</td><td>-0.1%</td><td>+3.7%</td><td>-7.6%</td><td>+12.2%</td></tr><tr><td>2026-02-17</td><td>SRF 用量放大</td><td>305 亿</td><td>+1.0</td><td>+166 亿</td><td>+5.7%</td><td>+1.4%</td><td>-1.9%</td><td>+12.1%</td></tr><tr><td>2026-02-06</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+0.0</td><td>+152 亿</td><td>+5.1%</td><td>-4.4%</td><td>-2.7%</td><td>+1.9%</td></tr><tr><td>2026-02-03</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+4.0</td><td>+152 亿</td><td>+5.9%</td><td>-14.7%</td><td>-6.3%</td><td>-11.2%</td></tr><tr><td>2026-01-29</td><td>联储买短债</td><td>0 亿</td><td>-1.0</td><td>+152 亿</td><td>-9.1%</td><td>-21.5%</td><td>-17.6%</td><td>-21.1%</td></tr><tr><td>2026-01-20</td><td>金涨纳指跌（背离买入信号）</td><td>1 亿</td><td>+0.0</td><td>+82 亿</td><td>+4.8%</td><td>-20.7%</td><td>-6.3%</td><td>-22.1%</td></tr><tr><td>2026-01-08</td><td>金涨纳指跌（背离买入信号）</td><td>228 亿</td><td>+0.0</td><td>+82 亿</td><td>+23.6%</td><td>-2.0%</td><td>+14.8%</td><td>-24.9%</td></tr><tr><td>2026-01-05</td><td>金涨纳指跌（背离买入信号）</td><td>746 亿</td><td>+10.0</td><td>+0 亿</td><td>+14.1%</td><td>-7.7%</td><td>+16.6%</td><td>-27.4%</td></tr><tr><td>2026-01-02</td><td>SOFR 高于 IORB</td><td>746 亿</td><td>+22.0</td><td>+0 亿</td><td>+14.7%</td><td>-0.5%</td><td>+18.5%</td><td>-24.1%</td></tr><tr><td>2025-12-29</td><td>SRF 用量放大</td><td>260 亿</td><td>+11.0</td><td>+231 亿</td><td>+7.4%</td><td>+7.4%</td><td>+21.2%</td><td>-24.5%</td></tr><tr><td>2025-12-29</td><td>SOFR 高于 IORB</td><td>260 亿</td><td>+11.0</td><td>+231 亿</td><td>+7.4%</td><td>+7.4%</td><td>+21.2%</td><td>-24.5%</td></tr><tr><td>2025-12-26</td><td>联储买短债</td><td>173 亿</td><td>+1.0</td><td>+231 亿</td><td>+1.5%</td><td>+9.4%</td><td>+13.3%</td><td>-26.7%</td></tr><tr><td>2025-12-16</td><td>SOFR 高于 IORB</td><td>168 亿</td><td>+10.0</td><td>+0 亿</td><td>+2.9%</td><td>+6.8%</td><td>+16.2%</td><td>-20.5%</td></tr><tr><td>2025-12-04</td><td>金涨纳指跌（背离买入信号）</td><td>260 亿</td><td>+5.0</td><td>+0 亿</td><td>+6.7%</td><td>-4.8%</td><td>+13.8%</td><td>-14.5%</td></tr><tr><td>2025-11-28</td><td>SRF 用量放大</td><td>244 亿</td><td>+15.0</td><td>+0 亿</td><td>+2.7%</td><td>-5.9%</td><td>+22.7%</td><td>-1.8%</td></tr><tr><td>2025-11-26</td><td>SOFR 高于 IORB</td><td>140 亿</td><td>+11.0</td><td>+0 亿</td><td>+3.8%</td><td>-2.9%</td><td>+21.7%</td><td>-4.2%</td></tr><tr><td>2025-11-24</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>+3.0</td><td>+0 亿</td><td>+4.2%</td><td>-0.1%</td><td>+20.8%</td><td>+1.5%</td></tr><tr><td>2025-11-18</td><td>SOFR 高于 IORB</td><td>61 亿</td><td>+10.0</td><td>+0 亿</td><td>+3.3%</td><td>-2.5%</td><td>+13.3%</td><td>+2.4%</td></tr><tr><td>2025-11-14</td><td>SOFR 高于 IORB</td><td>61 亿</td><td>+10.0</td><td>+0 亿</td><td>+3.4%</td><td>-2.7%</td><td>+13.0%</td><td>+0.9%</td></tr><tr><td>2025-10-31</td><td>SRF 用量放大</td><td>504 亿</td><td>+14.0</td><td>+0 亿</td><td>+1.9%</td><td>-21.0%</td><td>+9.0%</td><td>-19.3%</td></tr><tr><td>2025-10-28</td><td>SOFR 高于 IORB</td><td>84 亿</td><td>+12.0</td><td>+0 亿</td><td>+1.5%</td><td>-18.3%</td><td>+15.2%</td><td>-22.2%</td></tr><tr><td>2025-10-16</td><td>SOFR 高于 IORB</td><td>84 亿</td><td>+14.0</td><td>+0 亿</td><td>-10.5%</td><td>-4.0%</td><td>-2.7%</td><td>-20.1%</td></tr><tr><td>2025-09-16</td><td>SOFR 高于 IORB</td><td>15 亿</td><td>+11.0</td><td>+0 亿</td><td>+7.5%</td><td>+6.7%</td><td>+10.5%</td><td>-18.1%</td></tr><tr><td>2025-04-10</td><td>金涨纳指跌（背离买入信号）</td><td>1 亿</td><td>+2.0</td><td>+0 亿</td><td>+2.1%</td><td>+18.3%</td><td>+4.1%</td><td>+38.5%</td></tr><tr><td>2025-03-18</td><td>金涨纳指跌（背离买入信号）</td><td>0 亿</td><td>-8.0</td><td>+0 亿</td><td>-2.0%</td><td>-4.3%</td><td>+5.2%</td><td>+24.7%</td></tr></table>
+
+<h2>三、怎么读这个回测（别误读）</h2>
+<div class="note">口径：SRF 列是当日往前 5 个交易日的峰值（与主页一致）；利差用<b>前一交易日</b>的
+SOFR（当天收盘时还没发布，防前视偏差）。DIVERGENCE 来自《黄仁勋福音》：金/币 20 日 ≥ +3% 且
+纳指 20 日 ≤ 0。回测用 PAXG 代理金价。事件会重叠（滚动 20 日窗口），样本不独立。</div>
+
+<div class="help">
+<p><b>1. 这是 in-sample。</b>阈值（200 亿 / 10bp / 200 亿）本来就是照着这段历史挑的，
+所以「事后表现好」有自我实现的成分。它证明的是「规则能捕捉到历史事件」，不是「能预测未来」。</p>
+<p><b>2. 样本很小。</b>SRF 2021 年底才有数据，5 年里真正的大事件只有 2025 年末那波和 2026 年几次。</p>
+<p><b>3. 事件会重叠。</b>同一段紧张期可能连续触发多条，统计上不独立。</p>
+<p><b>4. 它回答的问题</b>：海耶斯这套「SRF 放量 → 等联储买债」的推理，在历史上触发时点对不对得上、
+之后资产怎么走。它不回答「明天涨不涨」。</p>
+</div>
+
+<div class="foot">
+数据：纽约联储 Markets API（SRF 操作结果、SOFR）、FRED（IORB、SOMA 持仓）、
+Binance（BTC、PAXG 代理黄金）、Yahoo（黄金 GC=F，失败时退 PAXG）。全部免 key。<br>
+重跑：<code>python3 ~/.xwatch/liq/liqbacktest.py</code>
+</div></div></body></html>
