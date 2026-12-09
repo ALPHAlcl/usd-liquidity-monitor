@@ -10,9 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write      # 需要推送到 gh-pages 分支
 
 concurrency:
   group: monitor
@@ -21,9 +19,6 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -61,15 +56,24 @@ jobs:
           path: data
           key: liq-data-${{ github.run_id }}
 
-      - name: Assemble site
+      # 兜底发布：本机 30 分钟推一次；本机关机时由云端推到同一个 gh-pages 分支
+      - name: Publish to gh-pages
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p site
-          cp data/liq-history.html site/index.html
-          if [ -f data/liq-backtest.html ]; then cp data/liq-backtest.html site/backtest.html; fi
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-      - id: deploy
-        uses: actions/deploy-pages@v4
+          rm -rf /tmp/site
+          git clone -q --branch gh-pages --depth 1 \
+            "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" /tmp/site
+          cp data/liq-history.html /tmp/site/index.html
+          [ -f data/liq-backtest.html ] && cp data/liq-backtest.html /tmp/site/backtest.html || true
+          cd /tmp/site
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "无变化"; exit 0; }
+          git commit -qm "site: cloud $(date -u +%FT%TZ)"
+          for i in 1 2 3; do
+            git push -q origin gh-pages && exit 0
+            sleep 5; git fetch -q origin gh-pages && git reset -q --hard origin/gh-pages || true
+          done
+          echo "push 失败"; exit 1
