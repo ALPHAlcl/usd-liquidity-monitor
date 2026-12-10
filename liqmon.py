@@ -369,6 +369,18 @@ def fetch_gold_chain():
     return fetch_paxg(200)
 
 
+def fetch_zec():
+    """ZEC：海耶斯《Fear》里点名的「高 beta BTC」标的。Coinbase → Kraken"""
+    for fn in (lambda: fetch_coinbase('ZEC-USD'), lambda: fetch_kraken('ZECUSD')):
+        try:
+            out = fn()
+            if len(out) >= 30:
+                return out
+        except Exception:
+            continue
+    raise ValueError('ZEC 两个源都失败')
+
+
 def fetch_paxg(n=200):
     """黄金替代（1 PAXG ≈ 1 盎司金）：Binance → Kraken → Coinbase"""
     for name, fn in (('binance', lambda: fetch_binance('PAXGUSDT', n)),
@@ -568,6 +580,9 @@ def fetch_statement():
         t = H.unescape(re.sub(r'\s+', ' ',
                               re.sub(r'<[^>]+>', ' ',
                                      http_get(url, timeout=15, retries=1).decode('utf-8', 'replace'))))
+        ai_terms = [k for k in ('cyber', 'encryption', 'cryptograph', 'quantum',
+                                'artificial intelligence')
+                    if re.search(r'\b' + k, t, re.I)]
         act = ('加息' if re.search(r'raise the target range', t) else
                '降息' if re.search(r'lower the target range', t) else '维持')
         def to_num(x):
@@ -587,6 +602,7 @@ def fetch_statement():
                 'action': act,
                 'range': [to_num(rng.group(1)), to_num(rng.group(2))] if rng else None,
                 'vote': '%s-%s' % (vote.group(1), vote.group(2)) if vote else None,
+                'ai_mention': bool(ai_terms), 'ai_terms': ai_terms,
                 'url': url}
     except Exception:
         return {}
@@ -891,6 +907,9 @@ def evaluate(series, cfg):
     metrics['real10_chg20'] = ret_over_closed(prices, 'real10', 20)
     metrics['dxy_chg20'] = ret_over_closed(prices, 'dxy', 20)
 
+    metrics['zec_px'] = last_price(prices, 'zec')
+    metrics['zec_ret20'] = ret_over_closed(prices, 'zec', 20)
+    metrics['zec_ret60'] = ret_over_closed(prices, 'zec', 60)
     metrics['ndx_px'] = last_price(prices, 'ndx')
     metrics['ndx_ret20'] = ret_over_closed(prices, 'ndx', 20)
     metrics['ndx_ret60'] = ret_over_closed(prices, 'ndx', 60)
@@ -1229,6 +1248,7 @@ def collect(series, cfg, backfill=False):
         ('sep', fetch_sep),
         ('statement', fetch_statement),
         ('news', fetch_news),
+        ('zec', fetch_zec),
     ]
 
     results = {}
@@ -1253,6 +1273,10 @@ def collect(series, cfg, backfill=False):
                  results.get('soma') or {})
     merge_prices(series, results.get('btc') or {}, gold,
                  results.get('real10'), results.get('dxy'), results.get('ndx'))
+    if results.get('zec'):
+        prices = series.setdefault('prices', {})
+        for day, v in results['zec'].items():
+            prices.setdefault(day, {})['zec'] = v
     # 点阵图 / 决议 / 新闻：抓到就用新的，失败保留上次
     for k in ('sep', 'statement', 'news'):
         v = results.get(k)

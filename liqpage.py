@@ -104,6 +104,10 @@ border:1px solid #1f3b5c;border-radius:10px;padding:16px 20px;margin-top:18px;fo
 """
 
 
+def pct(v):
+    return '%+.1f%%' % v if v is not None else '—'
+
+
 def yi(v):
     if v is None:
         return '—'
@@ -375,9 +379,6 @@ def render(series, state, cfg, result):
         syi(bw), yi(cfg['bills_purchase_wow']),
         'hi' if (rs is not None and rs < cfg['reserves_low']) else '', wan(rs), yi(m.get('rrp')))
 
-    def pct(v):
-        return '%+.1f%%' % v if v is not None else '—'
-
     r10, dxy = m.get('real10_chg20'), m.get('dxy_chg20')
     if r10 is not None and dxy is not None:
         env = ('实际利率 %s、美元 %s → %s（FRED 日频）'
@@ -393,9 +394,11 @@ def render(series, state, cfg, result):
             '<div class="card"><div class="k">黄金 %s</div><div class="v">$%s</div>'
             '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s</div></div>'
             '<div class="card"><div class="k">BTC/USDT</div><div class="v">$%s</div>'
-            '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s</div></div>'
+            '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 他说的底 4.1 万</div></div>'
             '<div class="card"><div class="k">纳指 100</div><div class="v">%s</div>'
             '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 逼宫线 %s</div></div>'
+            '<div class="card"><div class="k">ZEC（他的高 beta 标的）</div><div class="v">$%s</div>'
+            '<div class="n">20 日 %s · 60 日 %s · 他说「BTC 是马、ZEC 是快马」</div></div>'
             '</div>'
             '<div class="note">10Y 实际利率 <b>%s%%</b>（20 日 %s）· 美元指数 <b>%s</b>（20 日 %s）'
             '—— %s<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
@@ -408,6 +411,8 @@ def render(series, state, cfg, result):
              ('%.0f' % m['ndx_px']) if m.get('ndx_px') else '—',
              pct(m.get('ndx_ret20')), pct(m.get('ndx_ret60')), pct(m.get('ndx_hi_gap')),
              ('%.0f' % m['ndx_mar_low']) if m.get('ndx_mar_low') else '—',
+             ('%.2f' % m['zec_px']) if m.get('zec_px') else '—',
+             pct(m.get('zec_ret20')), pct(m.get('zec_ret60')),
              ('%.2f' % m['real10']) if m.get('real10') is not None else '—',
              pct(m.get('real10_chg20')),
              ('%.1f' % m['dxy']) if m.get('dxy') is not None else '—',
@@ -432,7 +437,7 @@ def render(series, state, cfg, result):
                    '尾部明显高于中位，说明有机构在付高价借钱' if p99 - med >= 0.05
                    else '尾部与中位接近，资金分布正常'))
 
-    pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-30:]
+    pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-60:]
     svg = chart(pts, cfg['srf_stress_abs'])
 
     # 图表：利差折线 / 资产归一化 / 状态带 / 周度双线与短债柱
@@ -881,6 +886,34 @@ def fomc_top(series, m, cfg, light=None):
 
     ana_txt = ('<ol class="steps">%s</ol>' % ''.join('<li>%s</li>' % a for a in steps)) if steps else ''
 
+    # ---------- 海耶斯入场条件清单（他的三篇文章合起来，可自动核对的部分） ----------
+    ck = []
+    if st:
+        ck.append(('联储口头承认 AI/网络风险', bool(st.get('ai_mention')),
+                   '12-09 声明未提' if not st.get('ai_mention') else '已提：%s' % '、'.join(st.get('ai_terms') or [])))
+        ck.append(('不再加息', st.get('action') != '加息', '最近一次是%s' % (st.get('action') or '—')))
+    if m.get('bills_wow') is not None:
+        ck.append(('恢复买债（RMP）', m['bills_wow'] >= cfg['bills_purchase_wow'],
+                   '短债周增 %s（线 %s）' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
+    if m.get('gold_ret20') is not None or m.get('btc_ret20') is not None:
+        best = max([x for x in (m.get('gold_ret20'), m.get('btc_ret20')) if x is not None] or [None]) if (
+            m.get('gold_ret20') is not None or m.get('btc_ret20') is not None) else None
+        ndx20 = m.get('ndx_ret20')
+        if best is not None and ndx20 is not None:
+            ck.append(('金/币强于纳指（背离买入信号）', best >= 3.0 and ndx20 <= 0,
+                       '金 %s、币 %s、纳指 %s' % (pct(m.get('gold_ret20')), pct(m.get('btc_ret20')), pct(ndx20))))
+    if m.get('btc_px'):
+        ck.append(('BTC 守住他说的 4.1 万底', m['btc_px'] > 41000,
+                   '现价 $%.0f' % m['btc_px']))
+    ck_html = ''
+    if ck:
+        ck_html = ('<p style="margin-top:10px"><b>海耶斯入场条件清单（自动核对）</b>'
+                   '——三篇原文合起来，他要的「可以下场」= 下面几条陆续打勾：</p>'
+                   '<ul class="rules">%s</ul>'
+                   % ''.join('<li><span class="pill %s">%s</span>%s <span style="color:#8b949e">（%s）</span></li>'
+                             % ('p-sig' if ok else 'p-warn', '✓' if ok else '✗', name, H.escape(note))
+                             for name, ok, note in ck))
+
     news_html = ''
     if news:
         items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
@@ -904,10 +937,11 @@ def fomc_top(series, m, cfg, light=None):
 7 位理事 + 纽约联储主席（常任）+ 4 位轮值的地区联储主席；其余 7 位主席也参加预测、但不投票。</p>
 %s
 %s
+%s
 </div>""" % (
         head, chart, ''.join(rows), H.escape(sep.get('release') or '—'),
         ('（逐点分布取自 %s）' % H.escape(dots_rel)) if dots_rel else '（逐点分布暂缺）',
-        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, news_html)
+        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, ck_html, news_html)
 
 
 def summary_block(result, cfg):
@@ -1100,6 +1134,22 @@ def help_block(m, cfg):
 <p><b>买入信号（背离）：</b>金或币在涨、纳指在跌或不动 = 印钞行情比股票先启动。这时他开始小仓位买币，
 差得越大下注越狠；没出现就等。本页做成绿色「信号」标签——<b>但回测显示这条短线不灵</b>
 （20 日约等于抛硬币，60 日才转正），别当短线信号卖。</p>
+<p style="margin-top:14px"><b>海耶斯 12-09 第三篇《Fear is the Mind Killer》补了什么</b></p>
+<p><b>一句话：</b>AI 实验室要靠「恐惧」才拿得到政府的钱——他们放风说 AI 能破解加密、威胁整个银行系统，
+于是联储「有资格」把网络安全纳入货币政策，救市就有理由了。</p>
+<p><b>链条（他的原文逻辑）：</b>
+① 前沿 AI 实验室（Anthropic/OpenAI）不赚钱，市场已经不肯按便宜价格继续给它们输血 →
+② 它们需要政府/联储救，但政治上不体面，必须先制造「银行系统受威胁」的恐惧（NSA 的加密警告、量子恐慌）→
+③ 一旦联储口头或行动承认这个威胁，救市就有了正当理由，形式两种：<b>降息 + 印钱（QE/RMP）</b>
+让资本市场继续供血，或者干脆国有化这些实验室 →
+④ 市场一旦看懂这个反应函数，就变成「越多的『量子突破』新闻 = 越多的印钞」→ 恐慌不再跌，反而买。</p>
+<p><b>他的仓位：</b>认为 BTC 在 ~4.1 万美元见底；一边小仓 TWAP 买 ZEC（他说 ZEC 是高 beta 的 BTC），
+一边等联储「认怂」的信号——看到信号就「开炮」（加大仓位）。</p>
+<p><b>本页能自动核对的：</b>每次 FOMC 声明发布后，扫描里面有没有
+<b>AI / 网络 / 加密 / 量子</b> 这类措辞（就是他要的那个「口头承认」）。目前最新一份声明<b>没有提</b>，
+所以清单里那条还是 ✗。<br>
+<span style="color:#8b949e">注意：这条是<b>叙事交易</b>，不是流动性硬指标。真要确认放水，仍然只看「短债周增」和「不再加息」两条。</span></p>
+
 <p><b>顺序：</b>顶和底都是金先动、币跟上、纳指最后。上面三张资产卡就是按这个顺序排的。</p>
 <p><b>近期日程：</b>%s</p>
 %s</div>""" % (trs, sched, GLOSSARY)
@@ -1179,6 +1229,10 @@ IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官�
 <a href="https://x.com/CryptoHayes/status/2127976397448917478">x.com/CryptoHayes/status/2127976397448917478</a>
 （原文：SRF 用量飙升 → 上次之后联储用 RMP 撒钱 → 盯 12 月中旬是否恢复买短债 → 那可能是市场底 →
 黄金应先动）。</p>
+<p><b>出处三：</b>Arthur Hayes，2026-12-09《Fear is the Mind Killer》（恐惧是心智杀手）：
+AI 实验室需要恐慌来换救市 → 联储把网络/AI 风险纳入政策 → 降息+印钱或国有化 → 市场学会「量子恐慌=印钞」→
+他抄底 BTC（~4.1 万）并加仓 ZEC，等联储口头承认 AI 风险就加码。
+<a href="https://cryptohayes.medium.com/fear-is-the-mind-killer-8f5ffca23147">原文</a>。</p>
 <p><b>出处二：</b>Arthur Hayes，2026-12-02《The Gospel According to Huang》（黄仁勋福音）：
 Nvidia 是 AI 的央行，Jensen 被“拿下”后其信用扩张停止 → 纳指暴跌是联储出手的前提 →
 「金/币涨、纳指跌」的背离是提前进场信号 → 目标仍是联储恢复 RMP。
