@@ -716,16 +716,20 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
             yp = y_of(float(prev[key]))
             out.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#8b949e" '
                        'stroke-width="2" opacity="0.75"/>' % (cx - 26, yp, cx + 26, yp))
-        # 中位标记
+        # 中位标记（SEP 上报值四舍五入到 0.1；和点阵实际值不一致时并列标出）
         if m is not None:
-            out.append('<text x="%.1f" y="%d" fill="#e6edf3" font-size="11" text-anchor="middle">中位 %.2f%%</text>'
-                       % (cx, H - mb + 18, m))
+            dm = (dots.get(key) or {}).get('median')
+            lab = '中位 %.2f%%' % m
+            if dm is not None and abs(dm - m) > 0.01:
+                lab += '（点阵 %.3f%%）' % dm
+            out.append('<text x="%.1f" y="%d" fill="#e6edf3" font-size="11" text-anchor="middle">%s</text>'
+                       % (cx, H - mb + 18, lab))
         out.append('<text x="%.1f" y="%d" fill="#8b949e" font-size="12" text-anchor="middle">%s</text>'
                    % (cx, H - mb + 36, label))
     # 图例
     out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, mt + 14))
-    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">每个点 = 一位委员的预测（共 %d 个）</text>'
-               % (ml + 12, mt + 18, len(pts)))
+    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">每个点 = 一位委员的预测'
+               '（19 位 × 5 年 = 95，重合叠在一起，可见 %d 个）</text>' % (ml + 12, mt + 18, len(pts)))
     out.append('<circle cx="%d" cy="%d" r="3.3" fill="#ff7b72" opacity="0.85"/>' % (ml + 210, mt + 14))
     out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">高于当前</text>' % (ml + 218, mt + 18))
     out.append('<circle cx="%d" cy="%d" r="3.3" fill="#3fb950" opacity="0.85"/>' % (ml + 268, mt + 14))
