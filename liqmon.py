@@ -31,7 +31,9 @@
   LIQ_NO_NOTIFY=1               不发通知（测试用）
 """
 import fcntl
+import html as H
 import json
+import re
 import signal
 import os
 import subprocess
@@ -427,6 +429,28 @@ def last_price(prices, field):
     return prices[days[-1]][field] if days else None
 
 
+def _utc_today():
+    return datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+
+def ret_over_closed(prices, field, n=20):
+    """涨跌幅只算已收盘的日线：当天那根 K 线还没走完，拿它当端点会算出乱数
+    （同一时刻不同源/不同抓取时点能差出 3 个百分点，2026-12-09 用户发现的 bug）"""
+    today = _utc_today()
+    days = sorted(d for d in prices if prices[d].get(field) is not None and d < today)
+    if len(days) < n + 1:
+        return None
+    a, b = prices[days[-n - 1]][field], prices[days[-1]][field]
+    return (b / a - 1) * 100 if a else None
+
+
+def last_closed(prices, field):
+    """最近一个已收盘日的 (日期, 收盘价)"""
+    today = _utc_today()
+    days = sorted(d for d in prices if prices[d].get(field) is not None and d < today)
+    return (days[-1], prices[days[-1]][field]) if days else (None, None)
+
+
 def ret_over(prices, field, n=20):
     """最近 n 个交易日的收益率（%）"""
     days = sorted(d for d in prices if prices[d].get(field) is not None)
@@ -436,6 +460,162 @@ def ret_over(prices, field, n=20):
     if not a:
         return None
     return (b / a - 1) * 100
+
+
+
+# ---------------------------------------------------------------- 点阵图 / 新闻面
+
+SEP_FILE = os.path.join(DATA, 'liq-sep.json')
+DOTS_FILE = os.path.join(DATA, 'liq-dots.json')
+NEWS_FILE = os.path.join(DATA, 'liq-news.json')
+FOMC_CAL = 'https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm'
+NEWS_API = 'https://api.eqn.news/public/v1/news'
+SEP_YEARS = ('2026', '2027', '2028', '2029', 'longer')
+# 硬关键词（直接相关） + 软关键词（流动性，但必须同时出现联储字样）
+NEWS_KW = ('美联储', 'FOMC', '点阵图', '加息', '降息', '鲍威尔', 'Powell', '利率决议',
+           'dot plot', 'rate cut', 'rate hike')
+NEWS_KW_SOFT = ('流动性', 'liquidity')
+NEWS_KW_CTX = ('美联储', 'FOMC', '联储', 'repo', 'SRF', 'RMP', '放水', '缩表')
+
+
+def find_latest_sep():
+    """从 FOMC 日历页找最新的 SEP 表格页：fomcprojtablYYYYMMDD.htm"""
+    h = http_get(FOMC_CAL).decode('utf-8', 'replace')
+    m = re.findall(r'fomcprojtabl(\d{8})\.htm', h)
+    if not m:
+        return None, None
+    d = max(m)
+    return d, 'https://www.federalreserve.gov/monetarypolicy/fomcprojtabl%s.htm' % d
+
+
+def parse_sep(html_text):
+    """从 SEP 页 HTML 里抠出联邦基金利率中位数（当期 + 上一期）"""
+    rows = re.findall(r'<tr[^>]*>(.*?)</tr>', html_text, re.S)
+
+    def cells(r):
+        return [H.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', c))).strip()
+                for c in re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>', r, re.S)]
+
+    for i, r in enumerate(rows):
+        c = cells(r)
+        if c and c[0].lower().startswith('federal funds rate'):
+            cur = [x for x in c[1:6]]
+            prev = []
+            if i + 1 < len(rows):
+                c2 = cells(rows[i + 1])
+                if c2 and 'september' in c2[0].lower():
+                    prev = c2[1:6]
+            return cur, prev
+    return None, None
+
+
+def fetch_statement():
+    """最近一次 FOMC 决议：从日历页取最新 monetaryYYYYMMDDa.htm，解析动作/区间/票数"""
+    try:
+        h = http_get(FOMC_CAL).decode('utf-8', 'replace')
+        ds = re.findall(r'monetary(\d{8})a\.htm', h)
+        if not ds:
+            return {}
+        d = max(ds)
+        cached = load_json(SEP_FILE, None) or {}
+        st = cached.get('statement') or {}
+        if st.get('date') == d:
+            return st
+        url = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary%sa.htm' % d
+        t = H.unescape(re.sub(r'\s+', ' ',
+                              re.sub(r'<[^>]+>', ' ', http_get(url).decode('utf-8', 'replace'))))
+        act = ('加息' if re.search(r'raise the target range', t) else
+               '降息' if re.search(r'lower the target range', t) else '维持')
+        def to_num(x):
+            m2 = re.match(r'^(\d+)(?:-(\d+)/(\d+))?$', x)
+            if not m2:
+                try:
+                    return float(x)
+                except Exception:
+                    return x
+            v = float(m2.group(1))
+            if m2.group(2) and m2.group(3):
+                v += float(m2.group(2)) / float(m2.group(3))
+            return v
+        rng = re.search(r'(\d+(?:-\d+/\d+)?)\s*(?:to|and)\s*(\d+(?:-\d+/\d+)?)\s*percent', t)
+        vote = re.search(r'(\d+)\s*-\s*(\d+)\s+vote', t)
+        return {'date': '%s-%s-%s' % (d[:4], d[4:6], d[6:]),
+                'action': act,
+                'range': [to_num(rng.group(1)), to_num(rng.group(2))] if rng else None,
+                'vote': '%s-%s' % (vote.group(1), vote.group(2)) if vote else None,
+                'url': url}
+    except Exception:
+        return {}
+
+
+def fetch_sep():
+    """抓最新 SEP（含决议日）。两个月内没新发布就用缓存，避免每轮重复打联邦储备站点。"""
+    try:
+        d, url = find_latest_sep()
+    except Exception:
+        d, url = None, None
+    cached = load_json(SEP_FILE, None) or {}
+    if not d:
+        return cached
+    if cached.get('release') == d and cached.get('medians'):
+        return cached
+    data = {'release': '%s-%s-%s' % (d[:4], d[4:6], d[6:])}
+    try:
+        h = http_get(url).decode('utf-8', 'replace')
+        cur, prev = parse_sep(h)
+        if cur:
+            data['medians'] = dict(zip(SEP_YEARS, [float(x) for x in cur]))
+            if prev and len(prev) == 5:
+                data['prev_medians'] = dict(zip(SEP_YEARS, [float(x) for x in prev]))
+            data['source'] = url
+            write_json_atomic(SEP_FILE, data)
+            return data
+    except Exception:
+        pass
+    if cached.get('medians'):
+        return cached
+    return data
+
+
+def fetch_news(limit=5, hours=72):
+    """方程式新闻：最近 72 小时内与联储/流动性相关的条目（公共 REST，免 key）"""
+    import urllib.parse
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    seen, out = set(), []
+    for q in ('美联储', '加息', '流动性'):
+        try:
+            u = '%s?query=%s&limit=20' % (NEWS_API, urllib.parse.quote(q))
+            d = json.loads(http_get(u, ua=UA_FRED).decode('utf-8', 'replace'))
+        except Exception:
+            continue
+        for it in d.get('items') or []:
+            no = it.get('no')
+            if not no or no in seen:
+                continue
+            try:
+                ts = datetime.strptime(it['time'][:19], '%Y-%m-%dT%H:%M:%S').replace(tzinfo=timezone.utc)
+            except Exception:
+                continue
+            if ts < cutoff:
+                continue
+            zh = (it.get('zh') or '').strip()
+            hard = any(k in zh for k in NEWS_KW)
+            soft = any(k in zh for k in NEWS_KW_SOFT) and any(k in zh for k in NEWS_KW_CTX)
+            if not (hard or soft):
+                continue
+            seen.add(no)
+            out.append({'no': no, 'time': ts.astimezone(TZ).strftime('%m-%d %H:%M'),
+                        'zh': zh[:160], 'url': it.get('url') or ''})
+    out.sort(key=lambda x: x['time'], reverse=True)
+    out = out[:limit]
+    try:
+        prev = load_json(NEWS_FILE, None)
+        if out or not prev:
+            write_json_atomic(NEWS_FILE, {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
+                                          'items': out})
+    except Exception:
+        pass
+    return out
 
 
 # ---------------------------------------------------------------- 序列合并
@@ -653,18 +833,22 @@ def evaluate(series, cfg):
     metrics['gold_px'] = last_price(prices, 'gold')
     metrics['gold_src'] = GOLD_SRC['label'] or 'GC=F'
     metrics['btc_px'] = last_price(prices, 'btc')
-    metrics['gold_ret20'] = ret_over(prices, 'gold', 20)
-    metrics['btc_ret20'] = ret_over(prices, 'btc', 20)
-    metrics['gold_ret60'] = ret_over(prices, 'gold', 60)
-    metrics['btc_ret60'] = ret_over(prices, 'btc', 60)
+    metrics['gold_ret20'] = ret_over_closed(prices, 'gold', 20)
+    metrics['btc_ret20'] = ret_over_closed(prices, 'btc', 20)
+    metrics['gold_ret60'] = ret_over_closed(prices, 'gold', 60)
+    metrics['btc_ret60'] = ret_over_closed(prices, 'btc', 60)
+    # 记录价格对应的收盘日，页面标明「价格截至」，避免把盘中价当收盘价
+    pd_g = last_closed(prices, 'gold')[0]
+    pd_b = last_closed(prices, 'btc')[0]
+    metrics['price_closed_date'] = max(x for x in (pd_g, pd_b) if x) if (pd_g or pd_b) else None
     metrics['real10'] = last_price(prices, 'real10')
     metrics['dxy'] = last_price(prices, 'dxy')
-    metrics['real10_chg20'] = ret_over(prices, 'real10', 20)   # 单位 %，实际利率的百分比变化
-    metrics['dxy_chg20'] = ret_over(prices, 'dxy', 20)
+    metrics['real10_chg20'] = ret_over_closed(prices, 'real10', 20)
+    metrics['dxy_chg20'] = ret_over_closed(prices, 'dxy', 20)
 
     metrics['ndx_px'] = last_price(prices, 'ndx')
-    metrics['ndx_ret20'] = ret_over(prices, 'ndx', 20)
-    metrics['ndx_ret60'] = ret_over(prices, 'ndx', 60)
+    metrics['ndx_ret20'] = ret_over_closed(prices, 'ndx', 20)
+    metrics['ndx_ret60'] = ret_over_closed(prices, 'ndx', 60)
 
     def series_stats(field):
         ds = [d for d in prices if prices[d].get(field) is not None]
@@ -997,6 +1181,9 @@ def collect(series, cfg, backfill=False):
         ('real10', lambda: fetch_fred('DFII10', since)),
         ('dxy', lambda: fetch_fred('DTWEXBGS', since)),
         ('ndx', lambda: fetch_fred('NASDAQ100', since)),
+        ('sep', fetch_sep),
+        ('statement', fetch_statement),
+        ('news', fetch_news),
     ]
 
     results = {}
@@ -1021,6 +1208,14 @@ def collect(series, cfg, backfill=False):
                  results.get('soma') or {})
     merge_prices(series, results.get('btc') or {}, gold,
                  results.get('real10'), results.get('dxy'), results.get('ndx'))
+    # 点阵图 / 决议 / 新闻：抓到就用新的，失败保留上次
+    for k in ('sep', 'statement', 'news'):
+        v = results.get(k)
+        if v:
+            series[k] = v
+    dots = load_json(DOTS_FILE, None)
+    if dots:
+        series['dots'] = dots
     prune(series)
     return ok, err
 
@@ -1138,6 +1333,16 @@ def main(argv):
 
         from liqpage import render
         write_text_atomic(PAGE, render(series, state, cfg, result))
+
+        # B 方案：本机生成完直接发布到 GitHub Pages（gh-pages 分支）。
+        # 失败只影响"线上页面更新时间"，不影响本地监控，所以静默兜底。
+        pub = os.path.join(DIR, 'publish_pages.sh')
+        if os.path.exists(pub) and os.environ.get('LIQ_NO_PUBLISH') != '1':
+            try:
+                subprocess.run(['/bin/bash', pub], check=False, timeout=150,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
 
         log('light=%s data=%s srf=%.1fB spread=%s bills_wow=%s warn=%d err=%d' % (
             result['light'], result['data_date'],

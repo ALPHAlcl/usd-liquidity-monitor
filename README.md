@@ -1,3 +1,14 @@
+## 最新 FOMC 点阵图 + 新闻面（页面顶部）
+
+页面顶部有一块自动更新的「FOMC 点阵图与新闻面」：
+
+- **决议**：从美联储 press release 自动解析（加息/降息/维持、目标区间、投票结果）
+- **点阵中位数**：解析官方 SEP 表格（`fomcprojtablYYYYMMDD.htm`），并和上一次 SEP 比较
+- **逐点分布**：官方 SEP 的 PDF 里是矢量圆点，用 `fetch_sep.py`（可选依赖 PyMuPDF）抠出来 → `liq-dots.json`；没装 PyMuPDF 时自动跳过，页面标注「逐点分布暂缺」
+- **新闻面**：从方程式新闻公开 REST API（`api.eqn.news`，免 key）自动筛最近 72 小时与联储/流动性相关的快讯
+
+SEP 一年只发 4 次（3/6/9/12 月），所以平时这块基本不动；新 SEP 一发布，下一次运行（≤30 分钟）就会自动更新。
+
 # 美元流动性监控 · USD Liquidity Monitor
 
 按 Arthur Hayes 的「SRF → RMP」剧本，把美元流动性拆成**可观测、可复现、可回测**的指标，

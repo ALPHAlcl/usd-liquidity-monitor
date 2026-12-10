@@ -34,6 +34,15 @@ jobs:
           key: liq-data-${{ github.run_id }}
           restore-keys: liq-data-
 
+      # 点阵图逐点分布：官方 SEP 是 PDF 矢量图，用 PyMuPDF 抠点；失败不影响主流程
+      - name: Fetch dot plot (optional)
+        env:
+          LIQ_DATA_DIR: ${{ github.workspace }}/data
+        run: |
+          mkdir -p data
+          python -m pip install --quiet --disable-pip-version-check pymupdf || true
+          python fetch_sep.py || echo "点阵图提取失败，沿用缓存"
+
       - name: Fetch data and render dashboard
         env:
           LIQ_DATA_DIR: ${{ github.workspace }}/data

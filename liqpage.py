@@ -395,7 +395,8 @@ def render(series, state, cfg, result):
             '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 逼宫线 %s</div></div>'
             '</div>'
             '<div class="note">10Y 实际利率 <b>%s%%</b>（20 日 %s）· 美元指数 <b>%s</b>（20 日 %s）'
-            '—— %s</div>'
+            '—— %s<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
+            '不含当天还没收盘的 K 线（否则同一天不同时刻能算出相反的结论）。</span></div>'
         ) % (H.escape(m.get('gold_src') or 'GC=F'),
              ('%.0f' % m['gold_px']) if m.get('gold_px') else '—',
              pct(m.get('gold_ret20')), pct(m.get('gold_ret60')), pct(m.get('gold_hi_gap')),
@@ -450,8 +451,8 @@ def render(series, state, cfg, result):
         fresh.append('利差 %s' % m['spread_date'])
     if m.get('bills_day'):
         fresh.append('周度 %s' % m['bills_day'])
-    if prices:
-        fresh.append('行情 %s' % max(prices))
+    if m.get('price_closed_date'):
+        fresh.append('行情 %s（收盘）' % m['price_closed_date'])
     fresh_html = ('<div class="note">数据截至：%s —— 每项数据都有自己的发布日期'
                   '（SOFR 晚一天、周度按周更新），别拿旧数比新数。</div>'
                   % ' · '.join(fresh)) if fresh else ''
@@ -571,7 +572,7 @@ def render(series, state, cfg, result):
         head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
-    body = [summary_block(result, cfg),
+    body = [fomc_top(series, m, cfg), summary_block(result, cfg),
             '<h2>一、当前状态</h2>', cards, fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
@@ -627,6 +628,97 @@ def render(series, state, cfg, result):
                yi(cfg['bills_purchase_wow'])))
 
     return head + ''.join(body) + foot + '</div></body></html>'
+
+
+
+def fomc_top(series, m, cfg):
+    """页面上方：最新 FOMC 决议 + 点阵图 + 方程式新闻面（全部数据驱动，不写死日期）"""
+    sep = series.get('sep') or {}
+    st = series.get('statement') or {}
+    news = series.get('news') or []
+    dots = (series.get('dots') or {}).get('dots') or {}
+    dots_rel = (series.get('dots') or {}).get('release')
+    if not sep.get('medians') and not st and not news:
+        return ''
+    med = sep.get('medians') or {}
+    prev = sep.get('prev_medians') or {}
+    names = [('2026', '2026'), ('2027', '2027'), ('2028', '2028'),
+             ('2029', '2029'), ('longer', '长期')]
+    rows = []
+    for k, label in names:
+        v = med.get(k)
+        if v is None:
+            continue
+        chg = ''
+        if prev.get(k) is not None:
+            d = v - prev[k]
+            if abs(d) >= 0.05:
+                chg = '<span class="hot">%+.1f</span>' % d if d > 0 else '<span class="ok">%+.1f</span>' % d
+            else:
+                chg = '—'
+        dist = ''
+        dd = (dots.get(k) or {}).get('counts') or {}
+        if dd:
+            dist = '、'.join('%s×%d' % (kk, vv) for kk, vv in
+                             sorted(dd.items(), key=lambda x: -float(x[0])))
+        rows.append('<tr><td>%s</td><td>%.2f%%</td><td>%s</td><td>%s</td></tr>'
+                    % (label, v, chg or '—', dist or '—'))
+
+    head = ''
+    if st:
+        rng = st.get('range')
+        rng_txt = ('%.2f–%.2f%%' % (rng[0], rng[1])) if rng and len(rng) == 2 else ''
+        head = ('<p><b>最近决议：</b>%s <b>%s</b> %s%s'
+                % (H.escape(st.get('date') or ''), H.escape(st.get('action') or ''),
+                   rng_txt, ('（投票 %s）' % H.escape(st.get('vote'))) if st.get('vote') else ''))
+        if st.get('url'):
+            head += ' <a href="%s">声明原文</a>' % H.escape(st['url'])
+        head += '</p>'
+
+    # 模板化解读（跟着数据走，不写死）
+    ana = []
+    if st and st.get('action') == '加息':
+        ana.append('加息落地 = 海耶斯剧本的「先苦」这一段；他在 12-02 那篇里说联储会先紧、股市跌、然后才 RMP。')
+    elif st and st.get('action') == '降息':
+        ana.append('开始降息 = 转向宽松的第一只靴子；接下来看联储会不会真的买短债（RMP）。')
+    if med.get('2027') is not None and prev.get('2027') is not None:
+        d = med['2027'] - prev['2027']
+        if d > 0.05:
+            ana.append('点阵 2027 中位从 %.2f%% 上修到 %.2f%%（+%.0fbp）→ 「higher for longer」，'
+                       '放水路径更远。' % (prev['2027'], med['2027'], d * 100))
+        elif d < -0.05:
+            ana.append('点阵 2027 中位从 %.2f%% 下修到 %.2f%% → 路径比上次更松。'
+                       % (prev['2027'], med['2027']))
+    if m.get('ndx_px') and m.get('ndx_mar_low'):
+        gap = (m['ndx_px'] / m['ndx_mar_low'] - 1) * 100
+        ana.append('纳指现在比逼宫线高 %.0f%%（%s 点 vs 逼宫线 %s 点）——跌破才会触发股市逼宫。'
+                   % (gap, '%.0f' % m['ndx_px'], '%.0f' % m['ndx_mar_low']))
+    ana_txt = ''.join('<p class="q">%s</p>' % a for a in ana)
+
+    news_html = ''
+    if news:
+        items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
+                                            '<a href="%s">%s</a>' % (H.escape(n['url']), H.escape(n['zh']))
+                                            if n.get('url') else H.escape(n.get('zh', '')))
+                        for n in news[:5])
+        news_html = ('<p><b>方程式新闻 · 相关快讯</b>（自动筛选最近 72 小时）</p>'
+                     '<ul class="rules">%s</ul>' % items)
+
+    return """
+<h2>★ 最新 FOMC：点阵图与新闻面</h2>
+<div class="help">
+%s
+<table>
+<tr><th>年份</th><th>点阵中位</th><th>较上次 SEP</th><th>逐点分布（%% = 委员预测的利率中点）</th></tr>
+%s
+</table>
+<p class="q">点阵来源：美联储官方 SEP（%s）%s。共 19 位委员，图上能识别 %d 个点（有重叠）。</p>
+%s
+%s
+</div>""" % (
+        head, ''.join(rows), H.escape(sep.get('release') or '—'),
+        ('（逐点分布取自 %s）' % H.escape(dots_rel)) if dots_rel else '（逐点分布暂缺）',
+        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, news_html)
 
 
 def summary_block(result, cfg):

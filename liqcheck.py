@@ -116,7 +116,8 @@ def main(argv):
 
     # 4.5) 回测页：存在、有过结论段、不能超过 45 天没更新
     bt = os.path.join(HERE, 'liq-backtest.html')
-    check('回测页存在', os.path.exists(bt))
+    if not os.path.exists(bt):
+        print('WARN 回测页暂缺（首次/新环境正常，回测任务会生成）')
     if os.path.exists(bt):
         btxt = text_of(bt)
         check('回测页有结论段', '结论（先说答案' in btxt)
