@@ -55,6 +55,8 @@ ul.rules li{margin:6px 0}
 .p-info{background:rgba(139,148,158,.18);color:var(--dim)}
 .p-sig{background:rgba(63,185,80,.18);color:var(--grn)}
 .foot{margin-top:28px;color:var(--dim);font-size:11px;line-height:1.9}
+a{color:#58a6ff;text-decoration:none}
+a:hover{text-decoration:underline}
 svg{display:block;width:100%;height:auto;background:var(--card);
 border:1px solid var(--bd);border-radius:10px}
 .empty{color:var(--dim);padding:16px;background:var(--card);border-radius:10px}
@@ -95,7 +97,7 @@ border:1px solid #1f3b5c;border-radius:10px;padding:16px 20px;margin-top:18px;fo
   .card,table,svg,.help,.summary{background:#fff;border-color:#ccc}
   th,td{border-color:#ddd}
   .badge{border:1px solid #999}
-  a{color:#111}
+  a{color:#111 !important}
   h2{page-break-after:avoid}
   table,.help,.card{page-break-inside:avoid}
 }
