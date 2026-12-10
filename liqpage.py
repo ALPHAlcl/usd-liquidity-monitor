@@ -655,16 +655,16 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
     lo = max(0.0, lo - (lo % 0.25))
     hi = hi + (0.25 - hi % 0.25 if hi % 0.25 else 0)
 
-    W, H = 900, 380
-    ml, mr, mt, mb = 52, 16, 18, 46
+    W, H = 900, 400
+    ml, mr, mt, mb = 52, 16, 56, 46
     cw = (W - ml - mr) / len(years)
     def y_of(rate):
         return mt + (hi - rate) / (hi - lo) * (H - mt - mb)
 
     out = ['<svg viewBox="0 0 %d %d">' % (W, H),
            '<rect x="0" y="0" width="%d" height="%d" fill="#161b22"/>' % (W, H),
-           '<text x="%d" y="%d" fill="#8b949e" font-size="10">联邦基金利率中点（%%）</text>'
-           % (ml, mt - 4)]
+           '<text x="%d" y="12" fill="#8b949e" font-size="10">联邦基金利率中点（%%）</text>'
+           % ml]
     # 列底纹，方便分列
     for ci in range(len(years)):
         if ci % 2:
@@ -727,16 +727,24 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
         out.append('<text x="%.1f" y="%d" fill="#8b949e" font-size="12" text-anchor="middle">%s</text>'
                    % (cx, H - mb + 36, label))
     # 图例
-    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, mt + 14))
-    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">每个点 = 一位委员的预测'
-               '（19 位 × 5 年 = 95，重合叠在一起，可见 %d 个）</text>' % (ml + 12, mt + 18, len(pts)))
-    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#ff7b72" opacity="0.85"/>' % (ml + 210, mt + 14))
-    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">高于当前</text>' % (ml + 218, mt + 18))
-    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#3fb950" opacity="0.85"/>' % (ml + 268, mt + 14))
-    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">低于当前</text>' % (ml + 276, mt + 18))
-    out.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#8b949e" stroke-width="2" opacity="0.75"/>'
-               % (ml + 332, mt + 14, ml + 352, mt + 14))
-    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">上次 SEP 中位</text>' % (ml + 358, mt + 18))
+    # 图例：两行，位置按文字宽度动态排，避免重叠
+    def tw(txt, size=10):
+        return sum((size if ord(ch) > 127 else size * 0.56) for ch in txt)
+
+    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, 28))
+    out.append('<text x="%d" y="32" fill="#8b949e" font-size="10">每个点 = 一位委员的预测'
+               '（19 位 × 5 年 = 95，重合叠在一起，可见 %d 个）</text>' % (ml + 12, len(pts)))
+    x = ml + 4
+    for color, label, dash in (('#ff7b72', '高于当前', None),
+                               ('#3fb950', '低于当前', None),
+                               ('#8b949e', '上次 SEP 中位', True)):
+        if dash:
+            out.append('<line x1="%d" y1="45" x2="%d" y2="45" stroke="%s" stroke-width="2" opacity="0.75"/>'
+                       % (x, x + 12, color))
+        else:
+            out.append('<circle cx="%d" cy="45" r="3.3" fill="%s" opacity="0.85"/>' % (x + 6, color))
+        out.append('<text x="%d" y="49" fill="#8b949e" font-size="10">%s</text>' % (x + 16, label))
+        x += 16 + tw(label) + 24
     out.append('</svg>')
     return ''.join(out)
 
