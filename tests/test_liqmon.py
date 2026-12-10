@@ -503,6 +503,20 @@ class TestNotifyUrl(unittest.TestCase):
         self.assertTrue(u.endswith('liq-history.html'), u)
 
 
+class TestDotPlot(unittest.TestCase):
+    def test_svg_renders_dots(self):
+        dots = {'2026': {'counts': {'4.125': 18}, 'n': 18, 'median': 4.125},
+                '2027': {'counts': {'4.625': 9, '4.875': 8, '3.625': 1}, 'n': 18, 'median': 4.625}}
+        med = {'2026': 4.1, '2027': 4.6}
+        svg = liqpage.dotplot_svg(dots, med, 4.125)
+        self.assertIn('<svg', svg)
+        self.assertEqual(svg.count('<circle'), 18 + 18 + 1)   # 36 个点 + 图例
+        self.assertIn('中位 4.60%', svg)                       # 格式化不能是 460.00%
+
+    def test_svg_empty(self):
+        self.assertEqual(liqpage.dotplot_svg({}, {}, None), '')
+
+
 class TestLogRotation(unittest.TestCase):
     def test_rotate_small_file_untouched(self):
         import tempfile

@@ -633,6 +633,82 @@ def render(series, state, cfg, result):
 
 
 
+
+def dotplot_svg(dots, med, cur_mid=None):
+    """点阵图 SVG：每个点=一位委员对年末利率中点的判断（仿美联储官方图）"""
+    years = [('2026', '2026'), ('2027', '2027'), ('2028', '2028'),
+             ('2029', '2029'), ('longer', '长期')]
+    pts = []
+    for key, label in years:
+        dd = (dots.get(key) or {}).get('counts') or {}
+        for rate, n in dd.items():
+            for _ in range(int(n)):
+                pts.append((key, label, float(rate)))
+    if not pts:
+        return ''
+    rates = [r for _, _, r in pts] + ([cur_mid] if cur_mid else [])
+    lo = min(rates) - 0.25
+    hi = max(rates) + 0.25
+    lo = max(0.0, lo - (lo % 0.25))
+    hi = hi + (0.25 - hi % 0.25 if hi % 0.25 else 0)
+
+    W, H = 900, 380
+    ml, mr, mt, mb = 52, 16, 18, 46
+    cw = (W - ml - mr) / len(years)
+    def y_of(rate):
+        return mt + (hi - rate) / (hi - lo) * (H - mt - mb)
+
+    out = ['<svg viewBox="0 0 %d %d">' % (W, H),
+           '<rect x="0" y="0" width="%d" height="%d" fill="#161b22"/>' % (W, H)]
+    # 网格 + 刻度（每 0.25 一条细线，每 0.5 一个标签）
+    r = lo
+    while r <= hi + 1e-9:
+        y = y_of(r)
+        major = abs(r * 2 - round(r * 2)) < 1e-9
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="1" '
+                   'stroke-dasharray="%s" opacity="%.2f"/>'
+                   % (ml, y, W - mr, y, '#8b949e', '0' if major else '2 3', 0.35 if major else 0.18))
+        if major:
+            out.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="11" text-anchor="end">%.2f%%</text>'
+                       % (ml - 8, y + 4, r))
+        r += 0.25
+    # 当前利率虚线
+    if cur_mid:
+        y = y_of(cur_mid)
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#f0883e" '
+                   'stroke-width="1.2" stroke-dasharray="6 4" opacity="0.9"/>' % (ml, y, W - mr, y))
+        out.append('<text x="%d" y="%.1f" fill="#f0883e" font-size="11" text-anchor="end">当前 %.3f%%</text>'
+                   % (W - mr, y - 5, cur_mid))
+    # 每列：同利率的点横排
+    for ci, (key, label) in enumerate(years):
+        cx = ml + cw * (ci + 0.5)
+        by_rate = {}
+        for k, _, rate in pts:
+            if k == key:
+                by_rate.setdefault(rate, []).append(rate)
+        m = (med.get(key) if med else None)
+        for rate, arr in by_rate.items():
+            n = len(arr)
+            step = 7.5 if n <= 10 else 6.0
+            y = y_of(rate)
+            x0 = cx - (n - 1) * step / 2
+            for i in range(n):
+                out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="#58a6ff" opacity="0.92"/>'
+                           % (x0 + i * step, y))
+        # 中位标记
+        if m is not None:
+            out.append('<text x="%.1f" y="%d" fill="#e6edf3" font-size="11" text-anchor="middle">中位 %.2f%%</text>'
+                       % (cx, H - mb + 18, m))
+        out.append('<text x="%.1f" y="%d" fill="#8b949e" font-size="12" text-anchor="middle">%s</text>'
+                   % (cx, H - mb + 36, label))
+    # 图例
+    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, mt + 2))
+    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">每个点 = 一位委员的预测（共 %d 个点）</text>'
+               % (ml + 12, mt + 6, len(pts)))
+    out.append('</svg>')
+    return ''.join(out)
+
+
 def fomc_top(series, m, cfg):
     """页面上方：最新 FOMC 决议 + 点阵图 + 方程式新闻面（全部数据驱动，不写死日期）"""
     sep = series.get('sep') or {}
@@ -658,13 +734,13 @@ def fomc_top(series, m, cfg):
                 chg = '<span class="hot">%+.1f</span>' % d if d > 0 else '<span class="ok">%+.1f</span>' % d
             else:
                 chg = '—'
-        dist = ''
-        dd = (dots.get(k) or {}).get('counts') or {}
-        if dd:
-            dist = '、'.join('%s×%d' % (kk, vv) for kk, vv in
-                             sorted(dd.items(), key=lambda x: -float(x[0])))
-        rows.append('<tr><td>%s</td><td>%.2f%%</td><td>%s</td><td>%s</td></tr>'
-                    % (label, v, chg or '—', dist or '—'))
+        rows.append('<tr><td>%s</td><td>%.2f%%</td><td>%s</td></tr>'
+                    % (label, v, chg or '—'))
+
+    cur_mid = None
+    if st.get('range') and len(st['range']) == 2:
+        cur_mid = (float(st['range'][0]) + float(st['range'][1])) / 2
+    chart = dotplot_svg(dots, med, cur_mid)
 
     head = ''
     if st:
@@ -710,15 +786,16 @@ def fomc_top(series, m, cfg):
 <h2>★ 最新 FOMC：点阵图与新闻面</h2>
 <div class="help">
 %s
-<table>
-<tr><th>年份</th><th>点阵中位</th><th>较上次 SEP</th><th>逐点分布（%% = 委员预测的利率中点）</th></tr>
+%s
+<table style="margin-top:10px">
+<tr><th>年份</th><th>点阵中位</th><th>较上次 SEP</th></tr>
 %s
 </table>
 <p class="q">点阵来源：美联储官方 SEP（%s）%s。共 19 位委员，图上能识别 %d 个点（有重叠）。</p>
 %s
 %s
 </div>""" % (
-        head, ''.join(rows), H.escape(sep.get('release') or '—'),
+        head, chart, ''.join(rows), H.escape(sep.get('release') or '—'),
         ('（逐点分布取自 %s）' % H.escape(dots_rel)) if dots_rel else '（逐点分布暂缺）',
         sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, news_html)
 
