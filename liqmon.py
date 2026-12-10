@@ -480,7 +480,7 @@ NEWS_KW_CTX = ('美联储', 'FOMC', '联储', 'repo', 'SRF', 'RMP', '放水', '�
 
 def find_latest_sep():
     """从 FOMC 日历页找最新的 SEP 表格页：fomcprojtablYYYYMMDD.htm"""
-    h = http_get(FOMC_CAL).decode('utf-8', 'replace')
+    h = http_get(FOMC_CAL, timeout=15, retries=1).decode('utf-8', 'replace')
     m = re.findall(r'fomcprojtabl(\d{8})\.htm', h)
     if not m:
         return None, None
@@ -542,7 +542,7 @@ def parse_sep(html_text):
 def fetch_statement():
     """最近一次 FOMC 决议：从日历页取最新 monetaryYYYYMMDDa.htm，解析动作/区间/票数"""
     try:
-        h = http_get(FOMC_CAL).decode('utf-8', 'replace')
+        h = http_get(FOMC_CAL, timeout=15, retries=1).decode('utf-8', 'replace')
         ds = re.findall(r'monetary(\d{8})a\.htm', h)
         if not ds:
             return {}
@@ -553,7 +553,8 @@ def fetch_statement():
             return st
         url = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary%sa.htm' % d
         t = H.unescape(re.sub(r'\s+', ' ',
-                              re.sub(r'<[^>]+>', ' ', http_get(url).decode('utf-8', 'replace'))))
+                              re.sub(r'<[^>]+>', ' ',
+                                     http_get(url, timeout=15, retries=1).decode('utf-8', 'replace'))))
         act = ('加息' if re.search(r'raise the target range', t) else
                '降息' if re.search(r'lower the target range', t) else '维持')
         def to_num(x):
@@ -591,7 +592,7 @@ def fetch_sep():
         return cached   # 缓存里要有完整指标（老缓存缺 indicators 时会重抓）
     data = {'release': '%s-%s-%s' % (d[:4], d[4:6], d[6:])}
     try:
-        h = http_get(url).decode('utf-8', 'replace')
+        h = http_get(url, timeout=20, retries=1).decode('utf-8', 'replace')
         ind = parse_sep(h)
         if ind and ind.get('rate', {}).get('cur'):
             data['indicators'] = ind
@@ -616,7 +617,7 @@ def fetch_news(limit=5, hours=72):
     for q in ('美联储', '加息', '流动性'):
         try:
             u = '%s?query=%s&limit=20' % (NEWS_API, urllib.parse.quote(q))
-            d = json.loads(http_get(u, ua=UA_FRED).decode('utf-8', 'replace'))
+            d = json.loads(http_get(u, ua=UA_FRED, timeout=15, retries=1).decode('utf-8', 'replace'))
         except Exception:
             continue
         for it in d.get('items') or []:
