@@ -478,9 +478,22 @@ NEWS_KW_SOFT = ('流动性', 'liquidity')
 NEWS_KW_CTX = ('美联储', 'FOMC', '联储', 'repo', 'SRF', 'RMP', '放水', '缩表')
 
 
+_CAL_CACHE = {'ts': 0.0, 'html': ''}
+
+
+def fomc_cal_html(ttl=600, timeout=15):
+    """FOMC 日历页：一轮里 statement/sep 都要用，缓存 10 分钟只抓一次"""
+    now = time.time()
+    if _CAL_CACHE['html'] and now - _CAL_CACHE['ts'] < ttl:
+        return _CAL_CACHE['html']
+    h = http_get(FOMC_CAL, timeout=timeout, retries=1).decode('utf-8', 'replace')
+    _CAL_CACHE.update(ts=now, html=h)
+    return h
+
+
 def find_latest_sep():
     """从 FOMC 日历页找最新的 SEP 表格页：fomcprojtablYYYYMMDD.htm"""
-    h = http_get(FOMC_CAL, timeout=15, retries=1).decode('utf-8', 'replace')
+    h = fomc_cal_html()
     m = re.findall(r'fomcprojtabl(\d{8})\.htm', h)
     if not m:
         return None, None
@@ -542,7 +555,7 @@ def parse_sep(html_text):
 def fetch_statement():
     """最近一次 FOMC 决议：从日历页取最新 monetaryYYYYMMDDa.htm，解析动作/区间/票数"""
     try:
-        h = http_get(FOMC_CAL, timeout=15, retries=1).decode('utf-8', 'replace')
+        h = fomc_cal_html()
         ds = re.findall(r'monetary(\d{8})a\.htm', h)
         if not ds:
             return {}
@@ -1259,6 +1272,7 @@ def main(argv):
     calibrate = '--calibrate' in argv
     offline = '--offline' in argv
 
+    t0 = time.time()
     cfg = load_config()
     for d in (DIR,):
         for fn in os.listdir(d) if os.path.isdir(d) else []:
@@ -1376,11 +1390,11 @@ def main(argv):
             except Exception:
                 pass
 
-        log('light=%s data=%s srf=%.1fB spread=%s bills_wow=%s warn=%d err=%d' % (
+        log('light=%s data=%s srf=%.1fB spread=%s bills_wow=%s warn=%d err=%d dur=%.0fs' % (
             result['light'], result['data_date'],
             (result['metrics'].get('srf') or 0) / 1e9,
             result['metrics'].get('spread_bp'), result['metrics'].get('bills_wow'),
-            len(result['rules']), len(err)))
+            len(result['rules']), len(err), time.time() - t0))
         with open(HEARTBEAT, 'w') as f:
             f.write(str(int(time.time())))
     finally:
