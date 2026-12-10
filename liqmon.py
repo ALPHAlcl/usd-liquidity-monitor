@@ -488,25 +488,55 @@ def find_latest_sep():
     return d, 'https://www.federalreserve.gov/monetarypolicy/fomcprojtabl%s.htm' % d
 
 
+SEP_ROWS = (('rate', 'federal funds rate'),
+            ('core_pce', 'core pce inflation'),
+            ('pce', 'pce inflation'),
+            ('unemp', 'unemployment rate'),
+            ('gdp', 'change in real gdp'))
+
+
 def parse_sep(html_text):
-    """从 SEP 页 HTML 里抠出联邦基金利率中位数（当期 + 上一期）"""
+    """从 SEP 页 HTML 抠出各指标中位数（当期 + 上一期）。
+    返回 {'rate': {'cur': [...], 'prev': [...]}, 'core_pce': {...}, ...}"""
     rows = re.findall(r'<tr[^>]*>(.*?)</tr>', html_text, re.S)
 
     def cells(r):
         return [H.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', c))).strip()
                 for c in re.findall(r'<t[dh][^>]*>(.*?)</t[dh]>', r, re.S)]
 
+    def nums(c):
+        """取前 5 列中位数；空格子记 None（比如核心 PCE 的长期值不预测），遇到区间就停"""
+        out = []
+        for x in c[1:]:
+            if len(out) == 5:
+                break
+            if x == '':
+                out.append(None)
+                continue
+            if '–' in x or '-' in x:
+                break
+            try:
+                out.append(float(x))
+            except (TypeError, ValueError):
+                break
+        return out if len(out) == 5 else []
+
+    found = {}
     for i, r in enumerate(rows):
         c = cells(r)
-        if c and c[0].lower().startswith('federal funds rate'):
-            cur = [x for x in c[1:6]]
-            prev = []
-            if i + 1 < len(rows):
-                c2 = cells(rows[i + 1])
-                if c2 and 'september' in c2[0].lower():
-                    prev = c2[1:6]
-            return cur, prev
-    return None, None
+        if not c:
+            continue
+        low = c[0].lower()
+        for key, label in SEP_ROWS:
+            if low.startswith(label) and key not in found:
+                cur = nums(c)
+                prev = []
+                if i + 1 < len(rows):
+                    c2 = cells(rows[i + 1])
+                    if c2 and 'september' in c2[0].lower():
+                        prev = nums(c2)
+                found[key] = {'cur': cur, 'prev': prev}
+    return found or None
 
 
 def fetch_statement():
@@ -557,16 +587,17 @@ def fetch_sep():
     cached = load_json(SEP_FILE, None) or {}
     if not d:
         return cached
-    if cached.get('release') == d and cached.get('medians'):
-        return cached
+    if cached.get('release') == d and cached.get('medians') and cached.get('indicators'):
+        return cached   # 缓存里要有完整指标（老缓存缺 indicators 时会重抓）
     data = {'release': '%s-%s-%s' % (d[:4], d[4:6], d[6:])}
     try:
         h = http_get(url).decode('utf-8', 'replace')
-        cur, prev = parse_sep(h)
-        if cur:
-            data['medians'] = dict(zip(SEP_YEARS, [float(x) for x in cur]))
-            if prev and len(prev) == 5:
-                data['prev_medians'] = dict(zip(SEP_YEARS, [float(x) for x in prev]))
+        ind = parse_sep(h)
+        if ind and ind.get('rate', {}).get('cur'):
+            data['indicators'] = ind
+            data['medians'] = dict(zip(SEP_YEARS, ind['rate']['cur']))
+            if ind['rate'].get('prev'):
+                data['prev_medians'] = dict(zip(SEP_YEARS, ind['rate']['prev']))
             data['source'] = url
             write_json_atomic(SEP_FILE, data)
             return data

@@ -574,7 +574,7 @@ def render(series, state, cfg, result):
         head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
-    body = [fomc_top(series, m, cfg), summary_block(result, cfg),
+    body = [fomc_top(series, m, cfg, light), summary_block(result, cfg),
             '<h2>一、当前状态</h2>', cards, fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
@@ -634,7 +634,7 @@ def render(series, state, cfg, result):
 
 
 
-def dotplot_svg(dots, med, cur_mid=None):
+def dotplot_svg(dots, med, cur_mid=None, prev=None):
     """点阵图 SVG：每个点=一位委员对年末利率中点的判断（仿美联储官方图）"""
     years = [('2026', '2026'), ('2027', '2027'), ('2028', '2028'),
              ('2029', '2029'), ('longer', '长期')]
@@ -659,7 +659,14 @@ def dotplot_svg(dots, med, cur_mid=None):
         return mt + (hi - rate) / (hi - lo) * (H - mt - mb)
 
     out = ['<svg viewBox="0 0 %d %d">' % (W, H),
-           '<rect x="0" y="0" width="%d" height="%d" fill="#161b22"/>' % (W, H)]
+           '<rect x="0" y="0" width="%d" height="%d" fill="#161b22"/>' % (W, H),
+           '<text x="%d" y="%d" fill="#8b949e" font-size="10">联邦基金利率中点（%%）</text>'
+           % (ml, mt - 4)]
+    # 列底纹，方便分列
+    for ci in range(len(years)):
+        if ci % 2:
+            out.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="#ffffff" opacity="0.02"/>'
+                       % (ml + cw * ci, mt - 6, cw, H - mt - mb + 6))
     # 网格 + 刻度（每 0.25 一条细线，每 0.5 一个标签）
     r = lo
     while r <= hi + 1e-9:
@@ -693,8 +700,19 @@ def dotplot_svg(dots, med, cur_mid=None):
             y = y_of(rate)
             x0 = cx - (n - 1) * step / 2
             for i in range(n):
-                out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="#58a6ff" opacity="0.92"/>'
-                           % (x0 + i * step, y))
+                if cur_mid is not None and rate > cur_mid + 0.05:
+                    col, op = '#ff7b72', 0.85          # 高于当前：鹰
+                elif cur_mid is not None and rate < cur_mid - 0.05:
+                    col, op = '#3fb950', 0.85          # 低于当前：鸽
+                else:
+                    col, op = '#58a6ff', 0.95          # 等于当前
+                out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="%s" opacity="%.2f"/>'
+                           % (x0 + i * step, y, col, op))
+        # 上次 SEP 的中位（灰色短横线）
+        if prev and prev.get(key) is not None:
+            yp = y_of(float(prev[key]))
+            out.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#8b949e" '
+                       'stroke-width="2" opacity="0.75"/>' % (cx - 26, yp, cx + 26, yp))
         # 中位标记
         if m is not None:
             out.append('<text x="%.1f" y="%d" fill="#e6edf3" font-size="11" text-anchor="middle">中位 %.2f%%</text>'
@@ -702,14 +720,21 @@ def dotplot_svg(dots, med, cur_mid=None):
         out.append('<text x="%.1f" y="%d" fill="#8b949e" font-size="12" text-anchor="middle">%s</text>'
                    % (cx, H - mb + 36, label))
     # 图例
-    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, mt + 2))
-    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">每个点 = 一位委员的预测（共 %d 个点）</text>'
-               % (ml + 12, mt + 6, len(pts)))
+    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, mt + 14))
+    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">每个点 = 一位委员的预测（共 %d 个）</text>'
+               % (ml + 12, mt + 18, len(pts)))
+    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#ff7b72" opacity="0.85"/>' % (ml + 210, mt + 14))
+    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">高于当前</text>' % (ml + 218, mt + 18))
+    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#3fb950" opacity="0.85"/>' % (ml + 268, mt + 14))
+    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">低于当前</text>' % (ml + 276, mt + 18))
+    out.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#8b949e" stroke-width="2" opacity="0.75"/>'
+               % (ml + 332, mt + 14, ml + 352, mt + 14))
+    out.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">上次 SEP 中位</text>' % (ml + 358, mt + 18))
     out.append('</svg>')
     return ''.join(out)
 
 
-def fomc_top(series, m, cfg):
+def fomc_top(series, m, cfg, light=None):
     """页面上方：最新 FOMC 决议 + 点阵图 + 方程式新闻面（全部数据驱动，不写死日期）"""
     sep = series.get('sep') or {}
     st = series.get('statement') or {}
@@ -740,7 +765,7 @@ def fomc_top(series, m, cfg):
     cur_mid = None
     if st.get('range') and len(st['range']) == 2:
         cur_mid = (float(st['range'][0]) + float(st['range'][1])) / 2
-    chart = dotplot_svg(dots, med, cur_mid)
+    chart = dotplot_svg(dots, med, cur_mid, prev)
 
     head = ''
     if st:
@@ -753,25 +778,82 @@ def fomc_top(series, m, cfg):
             head += ' <a href="%s">声明原文</a>' % H.escape(st['url'])
         head += '</p>'
 
-    # 模板化解读（跟着数据走，不写死）
-    ana = []
-    if st and st.get('action') == '加息':
-        ana.append('加息落地 = 海耶斯剧本的「先苦」这一段；他在 12-02 那篇里说联储会先紧、股市跌、然后才 RMP。')
-    elif st and st.get('action') == '降息':
-        ana.append('开始降息 = 转向宽松的第一只靴子；接下来看联储会不会真的买短债（RMP）。')
-    if med.get('2027') is not None and prev.get('2027') is not None:
-        d = med['2027'] - prev['2027']
-        if d > 0.05:
-            ana.append('点阵 2027 中位从 %.2f%% 上修到 %.2f%%（+%.0fbp）→ 「higher for longer」，'
-                       '放水路径更远。' % (prev['2027'], med['2027'], d * 100))
-        elif d < -0.05:
-            ana.append('点阵 2027 中位从 %.2f%% 下修到 %.2f%% → 路径比上次更松。'
-                       % (prev['2027'], med['2027']))
-    if m.get('ndx_px') and m.get('ndx_mar_low'):
-        gap = (m['ndx_px'] / m['ndx_mar_low'] - 1) * 100
-        ana.append('纳指现在比逼宫线高 %.0f%%（%s 点 vs 逼宫线 %s 点）——跌破才会触发股市逼宫。'
-                   % (gap, '%.0f' % m['ndx_px'], '%.0f' % m['ndx_mar_low']))
-    ana_txt = ''.join('<p class="q">%s</p>' % a for a in ana)
+    # ---------- 分析链（数据驱动，逐步推） ----------
+    ind = sep.get('indicators') or {}
+    def g(key, i, which='cur'):
+        arr = (ind.get(key) or {}).get(which) or []
+        return arr[i] if len(arr) > i else None
+    def bp(a, b):
+        return (a - b) * 100
+
+    steps = []
+    # ① 政策姿态
+    if st:
+        rng = st.get('range') or [None, None]
+        steps.append('政策姿态：%s <b>%s</b> → 目标区间 %s，投票 %s。'
+                     % (H.escape(st.get('date') or ''),
+                        H.escape(st.get('action') or ''),
+                        ('%.2f–%.2f%%' % (rng[0], rng[1])) if rng[0] else '—',
+                        H.escape(st.get('vote') or '—')))
+    # ② 点阵 vs 当前：隐含还要动多少
+    if cur_mid is not None and med.get('2026') is not None and med.get('2027') is not None:
+        d26 = bp(med['2026'], cur_mid)
+        d27 = bp(med['2027'], cur_mid)
+        steps.append('点阵 vs 当前 %.3f%%：2026 中位 %.2f%%（%+.0fbp）%s；2027 中位 %.2f%%（%+.0fbp）→ '
+                     '委员会平均预期「今年收手、明年再紧一点」。'
+                     % (cur_mid, med['2026'], d26,
+                        '＝年内不再动' if abs(d26) < 5 else ('还要加 %.0fbp' % d26 if d26 > 0 else '要降 %.0fbp' % -d26),
+                        med['2027'], d27))
+    # ③ 与上次 SEP 对比 + 通胀预测
+    if prev.get('2027') is not None and med.get('2027') is not None:
+        line = ('较上次 SEP：2027 利率中位 %.2f→%.2f（%+.0fbp）'
+                % (prev['2027'], med['2027'], bp(med['2027'], prev['2027'])))
+        cp_cur, cp_prev = g('core_pce', 1), g('core_pce', 1, 'prev')
+        if cp_cur is not None and cp_prev is not None:
+            line += ('；同期 2027 核心 PCE 预测 %.1f→%.1f（%+.1fpp）'
+                     % (cp_prev, cp_cur, cp_cur - cp_prev))
+            if med['2027'] > prev['2027'] and cp_cur > cp_prev:
+                line += '。利率和通胀一起上修 = 不是转鸽，是承认通胀更黏'
+        steps.append(line + '。')
+    # ④ 实际利率
+    r27, cp27 = g('rate', 1), g('core_pce', 1)
+    if r27 is not None and cp27 is not None:
+        real = r27 - cp27
+        real_prev = None
+        if g('rate', 1, 'prev') is not None and g('core_pce', 1, 'prev') is not None:
+            real_prev = g('rate', 1, 'prev') - g('core_pce', 1, 'prev')
+        steps.append('实际利率（2027 名义 %.1f%% − 核心 PCE %.1f%%）≈ <b>%.1f%%</b>%s → 限制性偏强，'
+                     '对黄金和风险资产是逆风，也是 Hayes 说的「必须先苦」。'
+                     % (r27, cp27, real,
+                        ('，比上次的 %.1f%% 还高' % real_prev) if real_prev is not None and real > real_prev else ''))
+    # ⑤ 经济强弱决定联储会不会被逼救
+    gdp27, un27 = g('gdp', 1), g('unemp', 1)
+    if gdp27 is not None and un27 is not None:
+        strong = gdp27 >= 1.8 and un27 <= 4.5
+        steps.append('经济预测：2027 GDP %.1f%%、失业率 %.1f%% → %s。'
+                     % (gdp27, un27,
+                        '增长仍在、就业没坏，联储没有救市的理由，RMP 只能等真正的信用事件'
+                        if strong else '增长/就业已经走弱，联储转向的门槛在降低'))
+    # ⑥ 当前监控读数
+    if m.get('srf_max') is not None:
+        rd = ('当下读数：SRF 近 5 日峰值 %s、SOFR−IORB %s、短债周增 %s、准备金 %s'
+              % (yi(m['srf_max']), ('%+.1fbp' % m['spread_bp']) if m.get('spread_bp') is not None else '—',
+                 syi(m.get('bills_wow')), wan(m.get('reserves'))))
+        if m.get('ndx_px') and m.get('ndx_mar_low'):
+            rd += ('；纳指 %s 点，距逼宫线 %s 还有 %+.0f%%'
+                   % ('%.0f' % m['ndx_px'], '%.0f' % m['ndx_mar_low'],
+                      (m['ndx_px'] / m['ndx_mar_low'] - 1) * 100))
+        rd += '；灯 = %s。' % {'green': '绿（无压力）', 'yellow': '黄（挤压/逼宫）',
+                              'red': '红（疑似买债）', 'grey': '灰（数据不足）'}.get(light, '—')
+        steps.append(rd)
+    # ⑦ 下一步盯什么
+    watch = ['周四 H.4.1：准备金 / SOMA 短债有没有动（RMP 的唯一硬证据）',
+             '每周 SOFR/SRF：加息后资金面会不会二次收紧',
+             '纳指跌到逼宫线 %s → 触发 EQ_BLOOD' % ('%.0f' % m['ndx_mar_low'] if m.get('ndx_mar_low') else '（3 月低点）'),
+             '绿色 DIVERGENCE 标签出现＝海耶斯式加仓信号']
+    steps.append('接下来盯：' + '；'.join(watch) + '。')
+
+    ana_txt = ('<ol class="steps">%s</ol>' % ''.join('<li>%s</li>' % a for a in steps)) if steps else ''
 
     news_html = ''
     if news:

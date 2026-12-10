@@ -510,7 +510,7 @@ class TestDotPlot(unittest.TestCase):
         med = {'2026': 4.1, '2027': 4.6}
         svg = liqpage.dotplot_svg(dots, med, 4.125)
         self.assertIn('<svg', svg)
-        self.assertEqual(svg.count('<circle'), 18 + 18 + 1)   # 36 个点 + 图例
+        self.assertEqual(svg.count('<circle'), 18 + 18 + 3)   # 36 个点 + 3 个图例
         self.assertIn('中位 4.60%', svg)                       # 格式化不能是 460.00%
 
     def test_svg_empty(self):
