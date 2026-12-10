@@ -355,7 +355,7 @@ def render(series, state, cfg, result):
         '<div class="card"><div class="k">SRF 近 %d 日峰值</div><div class="v">%s</div>'
         '<div class="n">峰值日 %s · 最新 %s%s · 挤压线 %s</div></div>'
         '<div class="card"><div class="k">SOFR − IORB</div><div class="v %s">%s</div>'
-        '<div class="n">SOFR %s / IORB %s · EFFR %s</div></div>'
+        '<div class="n">SOFR %s / IORB %s%s · EFFR %s</div></div>'
         '<div class="card"><div class="k">SOMA 短债周增</div><div class="v %s">%s</div>'
         '<div class="n">周增 ≥ %s 视为 RMP 启动</div></div>'
         '<div class="card"><div class="k">准备金</div><div class="v %s">%s</div>'
@@ -369,6 +369,7 @@ def render(series, state, cfg, result):
         ('%s bp' % bp(spread)) if spread is not None else '—',
         '%.2f%%' % m['sofr'] if m.get('sofr') is not None else '—',
         '%.2f%%' % m['iorb'] if m.get('iorb') is not None else '—',
+        ('（%s）' % (m.get('spread_date') or '')[-5:]) if m.get('spread_date') else '',
         '%.2f%%' % m['effr'] if m.get('effr') is not None else '—',
         'hot' if (bw is not None and bw >= cfg['bills_purchase_wow']) else '',
         syi(bw), yi(cfg['bills_purchase_wow']),
@@ -585,9 +586,9 @@ def render(series, state, cfg, result):
             '<span style="color:#8b949e">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
             asset_chart,
             '<h2>二、资金面图</h2>',
-            '<h3 class="cap">SRF 每日用量（近 30 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
+            '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
-            '<h3 class="cap">近 90 个交易日状态带（每天一列，按 SRF 峰值与利差回算）</h3>', band_chart,
+            '<h3 class="cap">近 90 个交易日状态带（每天一列，<b>只用 SRF 峰值与利差回算</b>，不含买债/逼宫，所以历史颜色 ≠ 当天灯）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
             '<div class="note">先看这四条，再看数字：① SRF 每天两场（美东 8:15 / 13:30），'
             '北京时间晚上看到的当天数字<b>可能只是上午场</b>（会标「仅上午场」），完整值要等下午场'
@@ -617,12 +618,14 @@ def render(series, state, cfg, result):
             '<h2>十一、方法与出处</h2>', method_block(cfg)]
 
     foot = ('<div class="foot">数据来源：纽约联储 Markets API（SRF 每日操作结果 / SOFR·EFFR·OBFR / '
-            'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD）。全部免 key，0 token。<br>'
+            'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD、NASDAQ100、DFII10、DTWEXBGS）、'
+            'Binance/Kraken/Coinbase（BTC/PAXG）、Yahoo（黄金）、美联储 SEP + FOMC 声明、'
+            '方程式新闻（api.eqn.news）。全部免 key，0 token。<br>'
             '逻辑：SRF 用量飙升 → 联储临时接盘 → 缓冲耗尽 → 被迫买短债（RMP）→ 黄金先动、'
             '风险资产见底。<br>'
             '<a href="liq-backtest.html">→ 看规则回测（历史触发点与之后金/币表现）</a><br>'
             '<b>0 token</b>：本页由本地 Python 标准库脚本生成，无 API key、无模型调用、无第三方包；'
-            '每轮约 14 个 HTTP 请求，30 分钟一次，全部是官方免 key 接口。<br>'
+            '每轮约 20 个 HTTP 请求（含美联储 SEP/声明、方程式新闻），30 分钟一次，全部免 key。<br>'
             '阈值可在 liq-config.json 覆盖：SRF 挤压线 %s / 利差 %s / '
             '准备金下限 %s / RRP 下限 %s / 短债周增 %s。</div>'
             % (yi(cfg['srf_stress_abs']), '%.0fbp' % cfg['spread_stress_bp'],
@@ -795,6 +798,17 @@ def fomc_top(series, m, cfg, light=None):
                         H.escape(st.get('action') or ''),
                         ('%.2f–%.2f%%' % (rng[0], rng[1])) if rng[0] else '—',
                         H.escape(st.get('vote') or '—')))
+    # ①.5 救市条件体检（Hayes 原文：bailout = no further rate hikes + resumption of RMP）
+    if st and m.get('bills_wow') is not None:
+        acted = st.get('action') or ''
+        hike = acted == '加息'
+        buy = m['bills_wow'] >= cfg['bills_purchase_wow']
+        steps.append('救市条件体检（他原文的定义：<b>不再加息 + 恢复买债</b>）：'
+                     '① 不再加息 %s（最近一次是%s）；② 恢复买债 %s（短债周增 %s，触发线 %s）→ '
+                     '<b>%s</b>。'
+                     % ('✗' if hike else '✓', acted or '—',
+                        '✓' if buy else '✗', syi(m['bills_wow']), yi(cfg['bills_purchase_wow']),
+                        '底部条件还不成立' if (hike or not buy) else '两条都满足了'))
     # ② 点阵 vs 当前：隐含还要动多少
     if cur_mid is not None and med.get('2026') is not None and med.get('2027') is not None:
         d26 = bp(med['2026'], cur_mid)
@@ -943,6 +957,7 @@ def summary_block(result, cfg):
 <div class="tag">结论</div>
 <p><b>%s</b></p>
 <p class="src">关键读数：%s。判断依据：SRF 放量 / 利差走阔 / 持续挤压 / 纳指逼宫，任一发生即亮黄灯；「短债周增 ≥ %s」才亮红灯。
+（前两项里的 SRF 飙升、纳指逼宫是海耶斯原文的两条线；利差、准备金/RRP、背离的 +3%% 阈值是本页为可观测化补的。）
 准备金与 RRP 作为<b>背景</b>（缓冲是否耗尽），单独见底不亮灯——因为 RRP 见底是结构性的，
 拿它当触发条件会让灯永远停在黄。数据全部来自纽约联储与美联储官方公开接口，
 免密钥、可复现。资产价格：币安/Kraken/Coinbase 三路自动切换；黄金优先 Yahoo GC=F，失败退 PAXG。</p>
@@ -1032,7 +1047,7 @@ def help_block(m, cfg):
 <p><b>第二步，SRF 是应急窗口。</b>市场上借不到钱的人，才去美联储这个窗口借，利息是天花板价（设在目标区间上沿）。
 所以这个数字变大，意思是「今天有一批人，正常渠道借不到钱了」。但注意：这只是过桥，第二天就还，<b>不是放水</b>。</p>
 <p><b>第三步，真放水 = 买国债。</b>窗口老被挤爆，说明系统里是真没钱了。这时候美联储只能亲自下场买国债（RMP），
-把现金塞回银行。海耶斯说：到那一步，黄金先涨，然后是币和股票。</p>
+把现金塞回银行。海耶斯说的顺序是：<b>黄金先动 → 币跟上 → 股票最后</b>（他原文写的是「金先、BTC 次之、NDX 最后」）。</p>
 
 <h3>五个数字，各看什么</h3>
 <table>
@@ -1050,12 +1065,14 @@ def help_block(m, cfg):
 <b>这个阶段最要盯</b>，因为下一步就是它认怂买债。</p>
 <p><span class="badge b-red" style="margin-left:0">红 · 疑似买债</span>
 短债周增过线，美联储疑似开始买债。说「疑似」，因为周增还混着到期再投资，要等官方公告确认。
-海耶斯把这步叫底部信号，但本页回测显示：买债后 60 天金和币中位收益是负的。</p>
+<b>按海耶斯原文，「救市」至少包含两件事：不再加息 + 恢复买债</b>——红灯只覆盖第二件，第一件要看 FOMC。
+他确实把这步叫底部信号，但本页回测显示：买债后 60 天金和币中位收益是负的。</p>
 <p><span class="badge b-gry" style="margin-left:0">灰 · 没数据</span>
 别当没事。没证据 ≠ 没压力，去看第九节数据源健康。</p>
 
 <h3>三个坑，别踩</h3>
-<p>1. <b>SRF 数字大 ≠ 放水。</b>那是过桥钱，第二天就还。放水的唯一证据：美联储开始买债。</p>
+<p>1. <b>SRF 数字大 ≠ 放水。</b>那是过桥钱，第二天就还。放水的证据只有一条：美联储开始买债
+（按他原文，完整的「救市」还要加上「不再加息」；两条都出现才算数）。</p>
 <p>2. <b>降息 ≠ 放水。</b>降息是钱变便宜；买债才是钱变多。这两件事经常差好几个月。</p>
 <p>3. <b>红灯 ≠ 明天就涨。</b>它只是「条件成立」。海耶斯自己说的是金和币先动、股票最后，是底部标志，不是立刻涨。
 而且本页回测不支持「买债后 60 日必涨」。</p>
@@ -1121,7 +1138,7 @@ def limits_block():
 两周内同涨同跌很常见，「金先动」在日频数据上很难与噪音区分。</dd>
 
 <dt>4. 只回答「条件是否成立」，不预测价格</dt>
-<dd>红灯 = 美联储确实在买短债，不等于立刻上涨；绿灯也不代表安全。
+<dd>红灯 = 短债周增过线（疑似买债，需官方公告确认），不等于立刻上涨；绿灯也不代表安全。
 所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>
 </dl>
 </div>"""
@@ -1130,15 +1147,16 @@ def limits_block():
 def method_block(cfg):
     return """
 <div class="help">
-<p><b>问题：</b>美元体系的流动性是否已经到了「美联储必须重新买债」的程度？如果是，按历史剧本，
-风险资产（尤其黄金）通常在这之后见底。</p>
+<p><b>问题：</b>美元体系的流动性是否已经到了「美联储必须重新买债」的程度？如果是，按海耶斯的剧本，
+黄金先动、币跟上、股票最后。注意：这句是他的判断，本页回测只支持「挤压时金强于币」，
+不支持「买债后必涨」。</p>
 <p><b>推理链：</b>SRF 使用量上升（银行在私人市场借不到钱）→ 联储临时接盘 →
 准备金与 RRP 缓冲耗尽 → 联储被迫通过 RMP 购买短期国债（名义上是「储备管理」，实际是扩表）→
 黄金先动、风险资产后动。</p>
 <p><b>数据：</b>SRF 每日操作结果、SOFR/EFFR/OBFR、SOMA 持仓来自纽约联储 Markets Data API；
 IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官方公开数据，无需密钥。</p>
 <p><b>方法：</b>把推理拆成 5 条触发规则（SRF、利差、持续挤压、买短债、逼宫线）
-+ 1 条背离信号 + 1 条背景规则（缓冲是否耗尽）（阈值见下），每 30 分钟跑一次，只在状态灯变化或
++ 1 条背离信号 + 2 条提醒（FOMC 临近、红灯后金先动复核）+ 1 条背景规则（缓冲），每 30 分钟跑一次，只在状态灯变化或
 新规则出现时通知。数据层做过对账：按日汇总 SRF 操作金额，2026-12-01 得 34.010 十亿美元
 （340.1 亿）、近 12 个月峰值 2025-12-31 得 74.600 十亿美元（746.0 亿），与公开图表逐位一致。</p>
 <p><b>出处：</b>Arthur Hayes，2026-12-02：
