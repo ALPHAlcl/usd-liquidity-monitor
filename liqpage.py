@@ -19,6 +19,10 @@ RULE_NAMES = {
 }
 
 CSS = """
+.tipbox{position:fixed;display:none;background:#1c2128;border:1px solid #30363d;color:#e6edf3;
+font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:6px 9px;border-radius:6px;
+pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:0 6px 20px rgba(0,0,0,.55)}
+@media print{.tipbox{display:none!important}}
 :root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--dim:#8b949e;
 --grn:#3fb950;--ylw:#d29922;--red:#f85149;--gry:#6e7681}
 *{box-sizing:border-box}
@@ -105,6 +109,33 @@ border:1px solid #1f3b5c;border-radius:10px;padding:16px 20px;margin-top:18px;fo
 """
 
 
+TIP_JS = '''<script>
+(function(){
+  function init(){
+    var tip=document.createElement('div'); tip.className='tipbox'; document.body.appendChild(tip);
+    function show(e){
+      var el=e.target&&e.target.closest?e.target.closest('[data-tip]'):null;
+      if(!el){tip.style.display='none';return;}
+      tip.textContent=el.getAttribute('data-tip'); tip.style.display='block';
+      var x=e.clientX+14, y=e.clientY+14, r=tip.getBoundingClientRect();
+      if(x+r.width>window.innerWidth-10) x=e.clientX-r.width-14;
+      if(y+r.height>window.innerHeight-10) y=e.clientY-r.height-14;
+      tip.style.left=x+'px'; tip.style.top=y+'px';
+    }
+    document.addEventListener('mousemove', show);
+    document.addEventListener('mouseleave', function(){tip.style.display='none';});
+    document.addEventListener('scroll', function(){tip.style.display='none';}, true);
+  }
+  if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded', init);}else{init();}
+})();
+</script>'''
+
+
+def _tip(text):
+    """悬停提示：data-tip 属性（原生 title 在打印/长文本上不好用，这里用自绘 tooltip）"""
+    return ' data-tip="%s"' % H.escape(text).replace('"', '&quot;')
+
+
 def pct(v):
     return '%+.1f%%' % v if v is not None else '—'
 
@@ -163,8 +194,9 @@ def chart(rows, threshold, unit_fmt=None, annotate_last=False):
             parts.append('<text x="%.1f" y="%.1f" fill="#e6edf3" font-size="10" text-anchor="end">%s</text>'
                          % (x + bw, y - 4, fmt(v)))
         color = '#d29922' if v >= threshold else '#2d6a9f'
-        parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"/>'
-                     % (x + 0.6, y, max(bw - 1.2, 1), max(h, 1), color))
+        parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"%s/>'
+                     % (x + 0.6, y, max(bw - 1.2, 1), max(h, 1), color,
+                        _tip('%s\n数值：%s' % (d, fmt(v)))))
     # 零基线
     parts.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#6e7681"/>'
                  % (pad_l, HH - pad_b, W - 8, HH - pad_b))
@@ -181,7 +213,7 @@ def chart(rows, threshold, unit_fmt=None, annotate_last=False):
 
 
 def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
-                extra=None):
+                extra=None, names=None):
     """通用折线图：网格 + 首尾日期 + 末点数值 + 可选阈值虚线 + 可选第二条线"""
     if max_n and len(pts) > max_n:
         pts = pts[-max_n:]
@@ -227,6 +259,17 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
     parts.append('<circle cx="%.1f" cy="%.1f" r="2.6" fill="%s"/>' % (X(len(pts) - 1), Y(lv), color))
     parts.append('<text x="%d" y="12" fill="%s" font-size="10" text-anchor="end">末值 %s</text>'
                  % (W - pad_l - 6, color, yfmt % lv))
+    # 悬停热区（每个交易日一条）
+    n = len(pts)
+    step = (W - pad_l * 2) / (n - 1 if n > 1 else 1)
+    for i, (d, v) in enumerate(pts):
+        tip_txt = '%s\n%s：%s' % (d, names[0] if names else '数值', yfmt % v)
+        if extra and names and len(names) > 1:
+            ev = dict(extra[0][1]).get(d)
+            if ev is not None:
+                tip_txt += '\n%s：%s' % (names[1], yfmt % ev)
+        parts.append('<rect x="%.1f" y="14" width="%.1f" height="%d" fill="transparent"%s/>'
+                     % (X(i) - step / 2, max(step, 1), HH - pad_b - 14, _tip(tip_txt)))
     for ec, eps in (extra or []):
         # 第二条线用独立刻度：右侧再画一列标签，避免两条线量纲不同被压平
         ev = [v for _, v in eps]
@@ -298,6 +341,19 @@ def multi_line(series_list, max_n=120):
                    for i, (label, color, pts) in enumerate(out))
     parts.append('<text x="%d" y="12" font-size="10" text-anchor="end" fill="#8b949e">末值 %s</text>'
                  % (W - pad_l - 6, segs))
+    # 悬停热区：同一天三资产归一化值
+    base_dates = [d for d, _ in out[0][2]]
+    n2 = len(base_dates)
+    step2 = (W - pad_l * 2) / (n2 - 1 if n2 > 1 else 1)
+    idx = {label: dict(pts) for label, _, pts in out}
+    for i, d in enumerate(base_dates):
+        lines = ['%s' % d]
+        for label, _, _ in out:
+            v = idx[label].get(d)
+            if v is not None:
+                lines.append('%s：%.0f（起点=100）' % (label, v))
+        parts.append('<rect x="%.1f" y="14" width="%.1f" height="%d" fill="transparent"%s/>'
+                     % (X(i) - step2 / 2, max(step2, 1), HH - pad_b - 14, _tip('\n'.join(lines))))
     d0 = out[0][2][0][0]
     d1 = out[0][2][-1][0]
     parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, d0))
@@ -325,8 +381,11 @@ def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
             c = '#d29922'
         else:
             c = '#2d6a9f'
-        cells.append('<rect x="%.1f" y="10" width="%.1f" height="16" rx="2" fill="%s" opacity=".85"/>'
-                     % (4 + len(cells) * 10, 8.0, c))
+        sp_txt = ('%.1fbp' % sp) if sp is not None else '—'
+        state = {'#f85149': '双重告警', '#d29922': 'SRF/利差告警', '#2d6a9f': '平静'}[c]
+        cells.append('<rect x="%.1f" y="10" width="%.1f" height="16" rx="2" fill="%s" opacity=".85"%s/>'
+                     % (4 + len(cells) * 10, 8.0, c,
+                        _tip('%s\nSRF %.1f 亿 · 利差 %s\n状态：%s' % (d, srf / 1e8, sp_txt, state))))
     W = max(900, len(cells) * 10 + 12)
     leg = ('<text x="12" y="44" font-size="9" fill="#8b949e">'
            '<tspan fill="#2d6a9f">■</tspan> 平静　'
@@ -454,7 +513,7 @@ def render(series, state, cfg, result):
         if r.get('sofr') is not None and r.get('iorb') is not None:
             spread_pts.append((d, round((r['sofr'] - r['iorb']) * 100, 1)))
     spread_chart = line_chart(spread_pts, threshold=cfg['spread_stress_bp'],
-                              color='#58a6ff', yfmt='%+.1f')
+                              color='#58a6ff', yfmt='%+.1f', names=('SOFR−IORB',))
 
     prices = series.get('prices') or {}
 
@@ -485,7 +544,7 @@ def render(series, state, cfg, result):
     tga_pts = [(d, weekly[d]['tga'] / 1e12) for d in wkeys
                if weekly[d].get('tga') is not None][-36:]
     week_line = line_chart(res_pts, None, '#d29922', '%.2f',
-                           extra=[('#58a6ff', tga_pts)])
+                           extra=[('#58a6ff', tga_pts)], names=('准备金（万亿）', 'TGA（万亿）'))
 
     bills_pts = []
     prev_b = None
@@ -567,7 +626,7 @@ def render(series, state, cfg, result):
     head += '<meta name="viewport" content="width=device-width,initial-scale=1">'
     # 打开着标签页就自动刷新（本地文件没有推送，靠这个实现"看着它更新"）
     head += '<meta http-equiv="refresh" content="300">'
-    head += '<title>美元流动性监控</title><style>%s</style></head><body><div class="wrap">' % CSS
+    head += '<title>美元流动性监控</title><style>%s</style>%s</head><body><div class="wrap">' % (CSS, TIP_JS)
     head += '<h1>美元流动性监控%s</h1>' % badge(light)
 
     stale = ''
@@ -724,8 +783,9 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
                     col, op = '#3fb950', 0.85          # 低于当前：鸽
                 else:
                     col, op = '#58a6ff', 0.95          # 等于当前
-                out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="%s" opacity="%.2f"/>'
-                           % (x0 + i * step, y, col, op))
+                out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="%s" opacity="%.2f"%s/>'
+                           % (x0 + i * step, y, col, op,
+                              _tip('%s 年 · 一位委员的利率中点预测：%.3f%%' % (label, rate * 100))))
         # 上次 SEP 的中位（灰色短横线）
         if prev and prev.get(key) is not None:
             yp = y_of(float(prev[key]))
