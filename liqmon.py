@@ -1033,6 +1033,7 @@ def evaluate(series, cfg):
     cutoff = (datetime.now(timezone.utc).date() - timedelta(days=7)).isoformat()
     recent = [o for o in tsy if (o.get('date') or '') >= cutoff and o.get('amt')]
     metrics['tsy_7d_amt'] = sum(o['amt'] for o in recent) if recent else None
+    metrics['tsy_7d_max'] = max((o['amt'] for o in recent), default=None)
     metrics['tsy_7d_n'] = len(recent) if recent else 0
     metrics['tsy_last'] = (tsy[-1] if tsy else None)
     metrics['zec_px'] = last_price(prices, 'zec')
@@ -1098,6 +1099,14 @@ def evaluate(series, cfg):
                                  '' if bills_weeks == 1 else '（%d 周折算）' % bills_weeks,
                                  why),
                       'value': bills_wow})
+
+    # RMP 直观测：单笔 ≥ 100 亿，明显超过日常滚动购买（17–36 亿/笔）→ 可能是新一轮 RMP 加码
+    _mx = metrics.get('tsy_7d_max')
+    if _mx and _mx >= 10e9:
+        rules.append({'id': 'RMP_OPS', 'level': 'info',
+                      'text': '纽约联储单笔短债购买 %.0f 亿，超过日常滚动规模（17–36 亿/笔）'
+                              % (_mx / 1e8),
+                      'value': _mx})
 
     # ===== 海耶斯 12-02《黄仁勋福音》追加规则 =====
     ndx, mar = metrics.get('ndx_px'), metrics.get('ndx_mar_low')

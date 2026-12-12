@@ -15,6 +15,7 @@ RULE_NAMES = {
     'EQ_BLOOD': '纳指跌破逼宫线',
     'DIVERGENCE': '金涨纳指跌（背离买入信号）',
     'FOMC_WATCH': 'FOMC 决议临近',
+    'RMP_OPS': 'RMP 直观测（大额购买）',
 }
 
 CSS = """
@@ -970,12 +971,14 @@ def hayes_window(series, m, cfg):
     rmp_html = ''
     if tsy7 is not None:
         rmp_html = ('<p style="margin-top:10px"><b>RMP 直观测（纽约联储实际购买操作）</b>：'
-                    '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s。'
-                    '<span style="color:#8b949e">注意：这些操作含到期再投资的滚动购买，'
+                    '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s，单笔最大 %s。'
+                    '<span style="color:#8b949e">日常单笔规模 17–36 亿；若出现单笔 ≥ 100 亿'
+                    '（即他说的 $10bn 量级）会自动出一条提醒。这些操作含到期再投资的滚动购买，'
                     '不等于净扩表——净额仍看周度 SOMA 短债增减。</span></p>'
                     % (tsy_n, yi(tsy7) if tsy7 else '—',
                        H.escape(str(last.get('date') or '—')),
-                       yi(last.get('amt')) if last.get('amt') else '—'))
+                       yi(last.get('amt')) if last.get('amt') else '—',
+                       yi(m.get('tsy_7d_max')) if m.get('tsy_7d_max') else '—'))
 
     if not (hay_html or rmp_html):
         return ''
