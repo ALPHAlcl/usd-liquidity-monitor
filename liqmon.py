@@ -269,13 +269,16 @@ def fetch_fred(series_id, start=None):
     if start:
         url += '&cosd=' + start
     raw = http_get(url, ua=UA_FRED).decode('utf-8', 'replace')
+    # FRED 有些日频序列会带「未来日期」的占位行（如 IORB 给到本周晚些时候），必须丢掉：
+    # 否则 series 里会多出还没发生的日期，数据日/表格都会被污染
+    today_et = (datetime.now(timezone.utc) - timedelta(hours=5)).date().isoformat()
     out = {}
     for line in raw.splitlines()[1:]:
         parts = line.split(',')
         if len(parts) < 2:
             continue
         d, v = parts[0].strip(), parts[1].strip()
-        if not v or v == '.':
+        if not v or v == '.' or d > today_et:
             continue
         try:
             out[d] = float(v)
@@ -479,12 +482,18 @@ def ret_over(prices, field, n=20):
 # ---------------------------------------------------------------- 点阵图 / 新闻面
 
 HAYES_FILE = os.path.join(DATA, 'liq-hayes.json')
+TSY_FILE = os.path.join(DATA, 'liq-tsy.json')
+STMT_FILE = os.path.join(DATA, 'liq-statement.json')
 TSY_API = 'https://markets.newyorkfed.org/api/tsy/purchases/results/summary/last/12.json'
 
 
 def fetch_tsy_purchases():
     """纽约联储「Outright Bill Purchase」实际操作：RMP 的直观测（比周度 SOMA 快）
     注意：含到期再投资的滚动购买，不等于净扩表。"""
+    if _cache_fresh('tsy', 6):
+        cached = load_json(TSY_FILE, None) or {}
+        if cached.get('ops'):
+            return cached['ops']
     d = json.loads(http_get(TSY_API, timeout=20, retries=1).decode('utf-8', 'replace'))
     ops = (d.get('treasury') or {}).get('auctions') or []
     out = []
@@ -493,10 +502,15 @@ def fetch_tsy_purchases():
         out.append({'date': x.get('operationDate'), 'type': x.get('operationType'),
                     'amt': float(amt) if amt else None})
     out.sort(key=lambda o: o['date'] or '')
+    write_json_atomic(TSY_FILE, {'ops': out})
+    _cache_mark('tsy')
     return out
 
 
 def fetch_hayes_activity():
+    prev = load_json(HAYES_FILE, None) or {}
+    if _cache_fresh('hayes', 2) and (prev.get('items') or []):
+        return {'items': prev['items'], 'updated': prev.get('updated')}
     """Hayes 本人 X + Lookonchain 链上追踪：他的买入/加仓动作（0 key，走 fxtwitter）"""
     def tw(acct):
         u = 'https://api.fxtwitter.com/2/profile/%s/statuses' % acct
@@ -539,12 +553,13 @@ def fetch_hayes_activity():
         pass
     if not items:
         prev = load_json(HAYES_FILE, None) or {}
-        return prev.get('items') or []
+        return {'items': prev.get('items') or [], 'updated': prev.get('updated')}
     items.sort(key=lambda x: x['time'], reverse=True)
     items = items[:6]
-    write_json_atomic(HAYES_FILE, {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
-                                   'items': items})
-    return items
+    stamp = datetime.now(TZ).strftime('%m-%d %H:%M')
+    write_json_atomic(HAYES_FILE, {'updated': stamp, 'items': items})
+    _cache_mark('hayes')
+    return {'items': items, 'updated': stamp}
 
 
 
@@ -561,7 +576,27 @@ NEWS_KW_SOFT = ('流动性', 'liquidity')
 NEWS_KW_CTX = ('美联储', 'FOMC', '联储', 'repo', 'SRF', 'RMP', '放水', '缩表')
 
 
+CACHE_TS_FILE = os.path.join(DATA, 'liq-cache-ts.json')
 _CAL_CACHE = {'ts': 0.0, 'html': ''}
+
+
+def _cache_fresh(key, ttl_h):
+    """跨轮次 TTL 判断：同一数据源没必要每轮都打"""
+    try:
+        d = load_json(CACHE_TS_FILE, {}) or {}
+        ts = d.get(key)
+        return bool(ts) and (datetime.now(timezone.utc).timestamp() - ts) < ttl_h * 3600
+    except Exception:
+        return False
+
+
+def _cache_mark(key):
+    try:
+        d = load_json(CACHE_TS_FILE, {}) or {}
+        d[key] = datetime.now(timezone.utc).timestamp()
+        write_json_atomic(CACHE_TS_FILE, d)
+    except Exception:
+        pass
 
 
 def fomc_cal_html(ttl=600, timeout=15):
@@ -637,16 +672,19 @@ def parse_sep(html_text):
 
 def fetch_statement():
     """最近一次 FOMC 决议：从日历页取最新 monetaryYYYYMMDDa.htm，解析动作/区间/票数"""
+    cached = load_json(STMT_FILE, None) or {}
+    if _cache_fresh('statement', 12) and cached.get('date'):
+        return cached
     try:
         h = fomc_cal_html()
         ds = re.findall(r'monetary(\d{8})a\.htm', h)
         if not ds:
             return {}
         d = max(ds)
-        cached = load_json(SEP_FILE, None) or {}
-        st = cached.get('statement') or {}
-        if st.get('date') == d:
-            return st
+        st_prev = load_json(STMT_FILE, None) or {}
+        if st_prev.get('date') == '%s-%s-%s' % (d[:4], d[4:6], d[6:]):
+            _cache_mark('statement')
+            return st_prev
         url = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary%sa.htm' % d
         t = H.unescape(re.sub(r'\s+', ' ',
                               re.sub(r'<[^>]+>', ' ',
@@ -669,23 +707,28 @@ def fetch_statement():
             return v
         rng = re.search(r'(\d+(?:-\d+/\d+)?)\s*(?:to|and)\s*(\d+(?:-\d+/\d+)?)\s*percent', t)
         vote = re.search(r'(\d+)\s*-\s*(\d+)\s+vote', t)
-        return {'date': '%s-%s-%s' % (d[:4], d[4:6], d[6:]),
+        st = {'date': '%s-%s-%s' % (d[:4], d[4:6], d[6:]),
                 'action': act,
                 'range': [to_num(rng.group(1)), to_num(rng.group(2))] if rng else None,
                 'vote': '%s-%s' % (vote.group(1), vote.group(2)) if vote else None,
-                'ai_mention': bool(ai_terms), 'ai_terms': ai_terms,
-                'url': url}
+           'ai_mention': bool(ai_terms), 'ai_terms': ai_terms,
+           'url': url}
+        write_json_atomic(STMT_FILE, st)
+        _cache_mark('statement')
+        return st
     except Exception:
         return {}
 
 
 def fetch_sep():
     """抓最新 SEP（含决议日）。两个月内没新发布就用缓存，避免每轮重复打联邦储备站点。"""
+    cached = load_json(SEP_FILE, None) or {}
+    if _cache_fresh('sep', 12) and cached.get('medians'):
+        return cached
     try:
         d, url = find_latest_sep()
     except Exception:
         d, url = None, None
-    cached = load_json(SEP_FILE, None) or {}
     if not d:
         return cached
     if cached.get('release') == d and cached.get('medians') and cached.get('indicators'):
@@ -701,6 +744,8 @@ def fetch_sep():
                 data['prev_medians'] = dict(zip(SEP_YEARS, ind['rate']['prev']))
             data['source'] = url
             write_json_atomic(SEP_FILE, data)
+            if ind.get('rate', {}).get('cur'):
+                _cache_mark('sep')
             return data
     except Exception:
         pass
@@ -712,6 +757,9 @@ def fetch_sep():
 def fetch_news(limit=5, hours=72):
     """方程式新闻：最近 72 小时内与联储/流动性相关的条目（公共 REST，免 key）"""
     import urllib.parse
+    prev = load_json(NEWS_FILE, None) or {}
+    if _cache_fresh('news', 3) and (prev.get('items') or []):
+        return prev['items']
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
     seen, out = set(), []
     for q in ('美联储', '加息', '流动性'):
@@ -745,6 +793,7 @@ def fetch_news(limit=5, hours=72):
         if out or not prev:
             write_json_atomic(NEWS_FILE, {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
                                           'items': out})
+            _cache_mark('news')
     except Exception:
         pass
     return out
@@ -789,9 +838,11 @@ def merge_series(series, srf, sofr, effr, obfr, iorb, rrp, wres, wtga, soma):
 def prune(series, keep_days=1500):
     """丢掉过老的记录，避免文件无限长（默认留 4 年）。"""
     cut = (datetime.now(TZ).date() - timedelta(days=keep_days)).isoformat()
+    # 序列日期按美东交易日，清理「未来」也要用美东今天（否则北京周六会把周五的行当未来）
+    today = (datetime.now(timezone.utc) - timedelta(hours=5)).date().isoformat()
     for key in ('daily', 'weekly'):
         d = series.get(key) or {}
-        for day in [x for x in d if x < cut]:
+        for day in [x for x in d if x < cut or x > today]:   # 未来日期是脏数据，清掉
             del d[day]
 
 
@@ -1357,9 +1408,11 @@ def collect(series, cfg, backfill=False):
         for day, v in results['zec'].items():
             prices.setdefault(day, {})['zec'] = v
     # 点阵图 / 决议 / 新闻：抓到就用新的，失败保留上次
-    if results.get('hayes'):
-        series['hayes_updated'] = datetime.now(TZ).strftime('%m-%d %H:%M')
-    for k in ('sep', 'statement', 'news', 'hayes', 'tsy'):
+    hv = results.get('hayes') or {}
+    if hv.get('items'):
+        series['hayes'] = hv['items']
+        series['hayes_updated'] = hv.get('updated') or ''
+    for k in ('sep', 'statement', 'news', 'tsy'):
         v = results.get(k)
         if v:
             series[k] = v

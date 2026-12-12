@@ -35,6 +35,8 @@ REQUIRED = [
     '美元流动性监控', '结论', 'SRF 近', 'SOFR − IORB', '准备金',
     '数据源健康', '已知局限', '方法与出处', '黄仁勋福音', '背离', '看规则回测', '缩写小抄',
     '0 token', '回测', 'FOMC',
+    # 2026-12 新增块
+    '点阵图与新闻面', '海耶斯窗口', '海耶斯入场条件清单', 'RMP 直观测', '方程式新闻',
 ]
 
 
@@ -115,6 +117,36 @@ def main(argv):
     check('阈值一致：背离', '+%.0f%%' % cfg['diverge_gold_pct'] in t)
 
     # 4.5) 回测页：存在、有过结论段、不能超过 45 天没更新
+    # 序列里不能有「未来日期」（FRED 某些日频序列会给占位行）
+    try:
+        import datetime as _dt
+        se = liqmon.load_json(os.path.join(HERE, 'liq-series.json'), {}) or {}
+        today_et = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=5)).date().isoformat()
+        fut = [d for d in (se.get('daily') or {}) if d > today_et]
+        check('序列无未来日期', not fut, '、'.join(sorted(fut)[:3]))
+    except Exception:
+        pass
+
+    # 文本自身的顺序/重复：出处二要在出处三之前；近期日程只出现一次
+    try:
+        import html as _h
+        raw = open(PAGE, encoding='utf-8').read()
+        txt = _h.unescape(re.sub(r'<[^>]+>', ' ', raw))
+        check('出处顺序（二在 三之前）', txt.find('出处二') < txt.find('出处三'))
+        check('近期日程不重复', txt.count('近期日程') == 1)
+        check('结论标题只出现一次', raw.count('<div class="tag">结论</div>') == 1)
+    except OSError:
+        pass
+
+    # 页面比 state/series 旧 = 拿旧页对新数据，容易误判
+    try:
+        st = os.path.join(HERE, 'liq-state.json')
+        se = os.path.join(HERE, 'liq-series.json')
+        if os.path.exists(PAGE) and os.path.exists(st):
+            if os.path.getmtime(PAGE) < max(os.path.getmtime(st), os.path.getmtime(se)):
+                print('WARN 页面比 state/series 旧，检查前建议先 --render')
+    except OSError:
+        pass
     bt = os.path.join(HERE, 'liq-backtest.html')
     if not os.path.exists(bt):
         print('WARN 回测页暂缺（首次/新环境正常，回测任务会生成）')

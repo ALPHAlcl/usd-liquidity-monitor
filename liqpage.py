@@ -756,7 +756,7 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
 
 
 def fomc_top(series, m, cfg, light=None):
-    """页面上方：最新 FOMC 决议 + 点阵图 + 方程式新闻面（全部数据驱动，不写死日期）"""
+    """页面上方：最新 FOMC 决议 + 点阵图 + 分析链 + 方程式新闻（数据驱动，不写死日期）"""
     sep = series.get('sep') or {}
     st = series.get('statement') or {}
     news = series.get('news') or []
@@ -929,7 +929,7 @@ def hayes_checklist(series, m, cfg):
         ck.append(('不再加息', st.get('action') != '加息', '最近一次是%s' % (st.get('action') or '—')))
     if m.get('bills_wow') is not None:
         ck.append(('恢复买债（RMP）', m['bills_wow'] >= cfg['bills_purchase_wow'],
-                   '短债周增 %s（线 %s）' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
+                   '短债周增 %s，触发线 %s' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
     best = max([x for x in (m.get('gold_ret20'), m.get('btc_ret20')) if x is not None] or [None])
     ndx20 = m.get('ndx_ret20')
     if best is not None and ndx20 is not None:
@@ -948,8 +948,7 @@ def hayes_checklist(series, m, cfg):
 
 
 def hayes_window(series, m, cfg):
-    """海耶斯窗口：他的动作 + 方程式新闻 + RMP 直观测（从 FOMC 块挪出来，归到流动性主区）"""
-    news = series.get('news') or []
+    """海耶斯窗口：条件清单 + 他的动作 + RMP 直观测（新闻面留在 FOMC 块里）"""
     hay = series.get('hayes') or []
     hay_updated = series.get('hayes_updated') or ''
 
@@ -1191,26 +1190,18 @@ def help_block(m, cfg):
 所以清单里那条还是 ✗。<br>
 <span style="color:#8b949e">注意：这条是<b>叙事交易</b>，不是流动性硬指标。真要确认放水，仍然只看「短债周增」和「不再加息」两条。</span></p>
 
-<p><b>顺序：</b>顶和底都是金先动、币跟上、纳指最后。上面三张资产卡就是按这个顺序排的。</p>
+<p><b>顺序：</b>顶和底都是金先动、币跟上、纳指最后。资产卡就按这个顺序排（黄金 → BTC → 纳指），ZEC 单独一张、作为「高 beta BTC」参考。</p>
 <p><b>近期日程：</b>%s</p>
 %s</div>""" % (trs, sched, GLOSSARY)
 
 
 def usage_block(m, cfg):
-    fd = m.get('fomc_days')
-    if fd is None:
-        sched = '12/8-9 FOMC（北京 12/10 凌晨 3 点出决议，市场赌 +25bp）。'
-    elif fd >= 0:
-        sched = '12/8-9 FOMC（北京 12/10 凌晨 3 点出决议，市场赌 +25bp，还剩 %d 天）。' % fd
-    else:
-        sched = '12 月 FOMC 已开完；接下来每个周四看 H.4.1，看联储有没有动资产负债表。'
     return """
 <div class="help">
 <p><b>打开方式：</b>双击桌面「美元流动性监控」。页面开着自己每 5 分钟刷一次，不用手动按刷新。</p>
 <p><b>数据几点更新：</b>SRF 每晚北京 21:30 左右出（夏令时 20:30）；SOFR 第二天早上出；
 准备金 / TGA / 短债每周四出。脚本每 2 小时拉一次，页面每 5 分钟跳一次，所以最坏等 2 小时多一点。</p>
 <p><b>什么时候会响：</b>只有状态灯变了、或者冒出一条新规则时才弹通知。平时一声不响；响了=有事。</p>
-<p><b>近期日程：</b>%s</p>
 <p><b>想调松紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的项。下面就是当前默认值，
 单位是美元 / bp，改完下一轮自动生效：</p>
 <pre style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;overflow:auto">{
@@ -1223,7 +1214,7 @@ def usage_block(m, cfg):
 恢复 <code>launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.user.liqmon.plist</code></p>
 <p><b>页面不更新 / 卡住：</b>看 <code>~/.xwatch/liq/liq.log</code> 和 <code>liq.err</code>。
 顶部出黄条 = 超过 5 天没新数据，通常只是电脑一直没开机；出「没有网络」横幅 = 本轮离线走了缓存，网好了自动恢复。</p>
-</div>""" % sched
+</div>"""
 
 
 def limits_block():
@@ -1244,7 +1235,11 @@ def limits_block():
 能算 20 日涨幅谁更强，但<b>无法证明是 RMP 导致的</b>——金涨也可能来自央行购金、实际利率下行或避险。
 两周内同涨同跌很常见，「金先动」在日频数据上很难与噪音区分。</dd>
 
-<dt>4. 只回答「条件是否成立」，不预测价格</dt>
+<dt>4. 外部免费接口没有 SLA
+他的动作来自 fxtwitter（非官方免费接口，可能临时 500）和 equations 新闻的公开 REST；抓不到时页面沿用上次缓存，
+并标明「更新于」。RMP 直观测取自纽约联储操作结果，但其中含到期再投资的滚动购买，必须与周度 SOMA 净增交叉验证。
+<br>
+5. 只回答「条件是否成立」，不预测价格</dt>
 <dd>红灯 = 短债周增过线（疑似买债，需官方公告确认），不等于立刻上涨；绿灯也不代表安全。
 所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>
 </dl>
@@ -1270,14 +1265,14 @@ IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官�
 <a href="https://x.com/CryptoHayes/status/2127976397448917478">x.com/CryptoHayes/status/2127976397448917478</a>
 （原文：SRF 用量飙升 → 上次之后联储用 RMP 撒钱 → 盯 12 月中旬是否恢复买短债 → 那可能是市场底 →
 黄金应先动）。</p>
-<p><b>出处三：</b>Arthur Hayes，2026-12-09《Fear is the Mind Killer》（恐惧是心智杀手）：
-AI 实验室需要恐慌来换救市 → 联储把网络/AI 风险纳入政策 → 降息+印钱或国有化 → 市场学会「量子恐慌=印钞」→
-他抄底 BTC（~4.1 万）并加仓 ZEC，等联储口头承认 AI 风险就加码。
-<a href="https://cryptohayes.medium.com/fear-is-the-mind-killer-8f5ffca23147">原文</a>。</p>
+
 <p><b>出处二：</b>Arthur Hayes，2026-12-02《The Gospel According to Huang》（黄仁勋福音）：
 Nvidia 是 AI 的央行，Jensen 被“拿下”后其信用扩张停止 → 纳指暴跌是联储出手的前提 →
 「金/币涨、纳指跌」的背离是提前进场信号 → 目标仍是联储恢复 RMP。
-<a href="https://cryptohayes.substack.com/p/the-gospel-according-to-huang">原文</a>。</p>
+<a href="https://cryptohayes.substack.com/p/the-gospel-according-to-huang">原文</a>。</p><p><b>出处三：</b>Arthur Hayes，2026-12-09《Fear is the Mind Killer》（恐惧是心智杀手）：
+AI 实验室需要恐慌来换救市 → 联储把网络/AI 风险纳入政策 → 降息+印钱或国有化 → 市场学会「量子恐慌=印钞」→
+他抄底 BTC（~4.1 万）并加仓 ZEC，等联储口头承认 AI 风险就加码。
+<a href="https://cryptohayes.medium.com/fear-is-the-mind-killer-8f5ffca23147">原文</a>。</p>
 <p><b>阈值：</b>SRF 近 5 日峰值 ≥ %s；SOFR−IORB ≥ %.0fbp；准备金 &lt; %s 且 RRP &lt; %s；
 短债周增 ≥ %s；SRF 连续 %d 个交易日超线；纳指 ≤ 2026-03 低点 = 逼宫；
 背离信号 = 金/币 20 日 ≥ +%.0f%% 且纳指 20 日 ≤ %.0f%%。</p>
