@@ -136,7 +136,7 @@ def syi(v):
     return '%+.0f 亿' % (v / 1e8)
 
 
-def chart(rows, threshold, unit_fmt=None):
+def chart(rows, threshold, unit_fmt=None, annotate_last=False):
     """柱状图：左轴刻度 + 网格 + 阈值虚线 + 首尾日期"""
     if not rows:
         return '<div class="empty">暂无数据</div>'
@@ -159,6 +159,9 @@ def chart(rows, threshold, unit_fmt=None):
         h = (v / peak) * plot_h
         x = pad_l + i * bw
         y = HH - pad_b - h
+        if annotate_last and i == len(rows) - 1:
+            parts.append('<text x="%.1f" y="%.1f" fill="#e6edf3" font-size="10" text-anchor="end">%s</text>'
+                         % (x + bw, y - 4, fmt(v)))
         color = '#d29922' if v >= threshold else '#2d6a9f'
         parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"/>'
                      % (x + 0.6, y, max(bw - 1.2, 1), max(h, 1), color))
@@ -440,6 +443,9 @@ def render(series, state, cfg, result):
 
     pts = [(d, daily[d]['srf']) for d in dkeys if daily[d].get('srf') is not None][-60:]
     svg = chart(pts, cfg['srf_stress_abs'])
+    ws = (series.get('tsy') or [])
+    rmp_rows = [(o['date'], o['amt']) for o in ws if o.get('amt')]
+    rmp_chart = chart(rmp_rows[-40:], 10e9, annotate_last=True)
 
     # 图表：利差折线 / 资产归一化 / 状态带 / 周度双线与短债柱
     spread_pts = []
@@ -594,6 +600,8 @@ def render(series, state, cfg, result):
             asset_chart,
             '<h2>二、资金面图</h2>',
             '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
+            '<h3 class="cap">RMP 直观测 · 纽约联储每笔短债购买（近 40 笔，橙柱=单笔 ≥100 亿'
+            '＝海耶斯说的 $10bn 量级；蓝柱=日常滚动 17–36 亿）</h3>', rmp_chart,
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
             '<h3 class="cap">近 90 个交易日状态带（每天一列，<b>只用 SRF 峰值与利差回算</b>，不含买债/逼宫，所以历史颜色 ≠ 当天灯）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
@@ -974,7 +982,7 @@ def hayes_window(series, m, cfg):
                     '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s，单笔最大 %s。'
                     '<span style="color:#8b949e">日常单笔规模 17–36 亿；若出现单笔 ≥ 100 亿'
                     '（即他说的 $10bn 量级）会自动出一条提醒。这些操作含到期再投资的滚动购买，'
-                    '不等于净扩表——净额仍看周度 SOMA 短债增减。</span></p>'
+                    '不等于净扩表——净额仍看周度 SOMA 短债增减；逐笔走势见「二、资金面图」第 2 张 RMP 柱状图。</span></p>'
                     % (tsy_n, yi(tsy7) if tsy7 else '—',
                        H.escape(str(last.get('date') or '—')),
                        yi(last.get('amt')) if last.get('amt') else '—',
