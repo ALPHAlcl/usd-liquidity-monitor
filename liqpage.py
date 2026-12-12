@@ -581,6 +581,7 @@ def render(series, state, cfg, result):
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
     body = [fomc_top(series, m, cfg, light), summary_block(result, cfg),
+            hayes_window(series, m, cfg),
             '<h2>一、当前状态</h2>', cards, fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
@@ -886,72 +887,6 @@ def fomc_top(series, m, cfg, light=None):
 
     ana_txt = ('<ol class="steps">%s</ol>' % ''.join('<li>%s</li>' % a for a in steps)) if steps else ''
 
-    # ---------- 海耶斯入场条件清单（他的三篇文章合起来，可自动核对的部分） ----------
-    ck = []
-    if st:
-        ck.append(('联储口头承认 AI/网络风险', bool(st.get('ai_mention')),
-                   '12-09 声明未提' if not st.get('ai_mention') else '已提：%s' % '、'.join(st.get('ai_terms') or [])))
-        ck.append(('不再加息', st.get('action') != '加息', '最近一次是%s' % (st.get('action') or '—')))
-    if m.get('bills_wow') is not None:
-        ck.append(('恢复买债（RMP）', m['bills_wow'] >= cfg['bills_purchase_wow'],
-                   '短债周增 %s（线 %s）' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
-    if m.get('gold_ret20') is not None or m.get('btc_ret20') is not None:
-        best = max([x for x in (m.get('gold_ret20'), m.get('btc_ret20')) if x is not None] or [None]) if (
-            m.get('gold_ret20') is not None or m.get('btc_ret20') is not None) else None
-        ndx20 = m.get('ndx_ret20')
-        if best is not None and ndx20 is not None:
-            ck.append(('金/币强于纳指（背离买入信号）', best >= 3.0 and ndx20 <= 0,
-                       '金 %s、币 %s、纳指 %s' % (pct(m.get('gold_ret20')), pct(m.get('btc_ret20')), pct(ndx20))))
-    if m.get('btc_px'):
-        ck.append(('BTC 守住他说的 4.1 万底', m['btc_px'] > 41000,
-                   '现价 $%.0f' % m['btc_px']))
-    ck_html = ''
-    if ck:
-        ck_html = ('<p style="margin-top:10px"><b>海耶斯入场条件清单（自动核对）</b>'
-                   '——三篇原文合起来，他要的「可以下场」= 下面几条陆续打勾：</p>'
-                   '<ul class="rules">%s</ul>'
-                   % ''.join('<li><span class="pill %s">%s</span>%s <span style="color:#8b949e">（%s）</span></li>'
-                             % ('p-sig' if ok else 'p-warn', '✓' if ok else '✗', name, H.escape(note))
-                             for name, ok, note in ck))
-
-    # ---------- 海耶斯本人动作（他的 X / Lookonchain 链上） ----------
-    hay = series.get('hayes') or []
-    hay_updated = (series.get('hayes_updated') or '')
-    hay_html = ''
-    if hay:
-        hrows = ''.join(
-            '<li><span style="color:#8b949e">%s</span> <b>[%s]</b> %s</li>'
-            % (H.escape(i.get('time', '')), H.escape(i.get('src', '')),
-               ('<a href="%s">%s</a>' % (H.escape(i['url']), H.escape(i['text']))
-                if i.get('url') else H.escape(i.get('text', ''))))
-            for i in hay[:4])
-        hay_html = ('<p style="margin-top:10px"><b>海耶斯本人动作</b>（他的 X + Lookonchain 链上追踪，'
-                    '自动筛「买入/加仓/翻倍」类）%s</p><ul class="rules">%s</ul>'
-                    % (('（更新于 %s）' % H.escape(hay_updated)) if hay_updated else '', hrows))
-
-    # ---------- RMP 直观测（NY Fed 实际购买操作，比周度 SOMA 快） ----------
-    tsy7 = m.get('tsy_7d_amt')
-    tsy_n = m.get('tsy_7d_n') or 0
-    last = m.get('tsy_last') or {}
-    rmp_html = ''
-    if tsy7 is not None:
-        rmp_html = ('<p style="margin-top:10px"><b>RMP 直观测（纽约联储实际购买操作）</b>：'
-                    '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s。'
-                    '<span style="color:#8b949e">注意：这些操作含到期再投资的滚动购买，'
-                    '不等于净扩表——净额仍看周度 SOMA 短债增减。</span></p>'
-                    % (tsy_n, yi(tsy7) if tsy7 else '—',
-                       H.escape(str(last.get('date') or '—')),
-                       yi(last.get('amt')) if last.get('amt') else '—'))
-
-    news_html = ''
-    if news:
-        items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
-                                            '<a href="%s">%s</a>' % (H.escape(n['url']), H.escape(n['zh']))
-                                            if n.get('url') else H.escape(n.get('zh', '')))
-                        for n in news[:5])
-        news_html = ('<p><b>方程式新闻 · 相关快讯</b>（自动筛选最近 72 小时）</p>'
-                     '<ul class="rules">%s</ul>' % items)
-
     return """
 <h2>★ 最新 FOMC：点阵图与新闻面</h2>
 <div class="help">
@@ -965,15 +900,87 @@ def fomc_top(series, m, cfg, light=None):
 图上能识别 %d 个点（有重叠）。<b>为什么 19 个点、投票却是 12 票？</b>因为只有 12 人有投票权：
 7 位理事 + 纽约联储主席（常任）+ 4 位轮值的地区联储主席；其余 7 位主席也参加预测、但不投票。</p>
 %s
-%s
-%s
-%s
-%s
 </div>""" % (
         head, chart, ''.join(rows), H.escape(sep.get('release') or '—'),
         ('（逐点分布取自 %s）' % H.escape(dots_rel)) if dots_rel else '（逐点分布暂缺）',
-        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, ck_html, news_html,
-        hay_html, rmp_html)
+        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt)
+
+
+
+
+def hayes_checklist(series, m, cfg):
+    """海耶斯入场条件清单（三篇原文合起来，可自动核对的部分）"""
+    st = series.get('statement') or {}
+    ck = []
+    if st:
+        ck.append(('联储口头承认 AI/网络风险', bool(st.get('ai_mention')),
+                   '12-09 声明未提' if not st.get('ai_mention') else '已提：%s' % '、'.join(st.get('ai_terms') or [])))
+        ck.append(('不再加息', st.get('action') != '加息', '最近一次是%s' % (st.get('action') or '—')))
+    if m.get('bills_wow') is not None:
+        ck.append(('恢复买债（RMP）', m['bills_wow'] >= cfg['bills_purchase_wow'],
+                   '短债周增 %s（线 %s）' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
+    best = max([x for x in (m.get('gold_ret20'), m.get('btc_ret20')) if x is not None] or [None])
+    ndx20 = m.get('ndx_ret20')
+    if best is not None and ndx20 is not None:
+        ck.append(('金/币强于纳指（背离买入信号）', best >= 3.0 and ndx20 <= 0,
+                   '金 %s、币 %s、纳指 %s' % (pct(m.get('gold_ret20')), pct(m.get('btc_ret20')), pct(ndx20))))
+    if m.get('btc_px'):
+        ck.append(('BTC 守住他说的 4.1 万底', m['btc_px'] > 41000, '现价 $%.0f' % m['btc_px']))
+    if not ck:
+        return ''
+    rows = ''.join('<li><span class="pill %s">%s</span>%s <span style="color:#8b949e">（%s）</span></li>'
+                   % ('p-sig' if ok else 'p-warn', '✓' if ok else '✗', name, H.escape(note))
+                   for name, ok, note in ck)
+    return ('<p><b>海耶斯入场条件清单（自动核对）</b>'
+            '——三篇原文合起来，他要的「可以下场」= 下面几条陆续打勾：</p>'
+            '<ul class="rules">%s</ul>' % rows)
+
+
+def hayes_window(series, m, cfg):
+    """海耶斯窗口：他的动作 + 方程式新闻 + RMP 直观测（从 FOMC 块挪出来，归到流动性主区）"""
+    news = series.get('news') or []
+    hay = series.get('hayes') or []
+    hay_updated = series.get('hayes_updated') or ''
+
+    news_html = ''
+    if news:
+        items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
+                                            '<a href="%s">%s</a>' % (H.escape(n['url']), H.escape(n['zh']))
+                                            if n.get('url') else H.escape(n.get('zh', '')))
+                        for n in news[:5])
+        news_html = ('<p><b>方程式新闻 · 相关快讯</b>（自动筛选最近 72 小时）</p>'
+                     '<ul class="rules">%s</ul>' % items)
+
+    hay_html = ''
+    if hay:
+        hrows = ''.join(
+            '<li><span style="color:#8b949e">%s</span> <b>[%s]</b> %s</li>'
+            % (H.escape(i.get('time', '')), H.escape(i.get('src', '')),
+               ('<a href="%s">%s</a>' % (H.escape(i['url']), H.escape(i['text']))
+                if i.get('url') else H.escape(i.get('text', ''))))
+            for i in hay[:4])
+        hay_html = ('<p style="margin-top:10px"><b>海耶斯本人动作</b>（他的 X + Lookonchain 链上追踪，'
+                    '自动筛「买入/加仓/翻倍」类）%s</p><ul class="rules">%s</ul>'
+                    % (('（更新于 %s）' % H.escape(hay_updated)) if hay_updated else '', hrows))
+
+    tsy7 = m.get('tsy_7d_amt')
+    tsy_n = m.get('tsy_7d_n') or 0
+    last = m.get('tsy_last') or {}
+    rmp_html = ''
+    if tsy7 is not None:
+        rmp_html = ('<p style="margin-top:10px"><b>RMP 直观测（纽约联储实际购买操作）</b>：'
+                    '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s。'
+                    '<span style="color:#8b949e">注意：这些操作含到期再投资的滚动购买，'
+                    '不等于净扩表——净额仍看周度 SOMA 短债增减。</span></p>'
+                    % (tsy_n, yi(tsy7) if tsy7 else '—',
+                       H.escape(str(last.get('date') or '—')),
+                       yi(last.get('amt')) if last.get('amt') else '—'))
+
+    if not (news_html or hay_html or rmp_html):
+        return ''
+    ck_html = hayes_checklist(series, m, cfg)
+    return ('<h2>★ 海耶斯窗口：条件清单 · 他的动作 · 新闻面 · RMP 观测</h2>'
+            '<div class="help">%s%s%s%s</div>' % (ck_html, hay_html, rmp_html, news_html))
 
 
 def summary_block(result, cfg):
