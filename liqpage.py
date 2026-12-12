@@ -631,7 +631,7 @@ def render(series, state, cfg, result):
             '风险资产见底。<br>'
             '<a href="liq-backtest.html">→ 看规则回测（历史触发点与之后金/币表现）</a><br>'
             '<b>0 token</b>：本页由本地 Python 标准库脚本生成，无 API key、无模型调用、无第三方包；'
-            '每轮约 20 个 HTTP 请求（含美联储 SEP/声明、方程式新闻），30 分钟一次，全部免 key。<br>'
+            '每轮约 14 个核心请求；SEP/声明/新闻/Hayes/RMP 走缓存（2–12 小时才抓一次），平均每 2 小时一轮，全部免 key。<br>'
             '阈值可在 liq-config.json 覆盖：SRF 挤压线 %s / 利差 %s / '
             '准备金下限 %s / RRP 下限 %s / 短债周增 %s。</div>'
             % (yi(cfg['srf_stress_abs']), '%.0fbp' % cfg['spread_stress_bp'],
@@ -887,6 +887,16 @@ def fomc_top(series, m, cfg, light=None):
 
     ana_txt = ('<ol class="steps">%s</ol>' % ''.join('<li>%s</li>' % a for a in steps)) if steps else ''
 
+    news_html = ''
+    _news = series.get('news') or []
+    if _news:
+        items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
+                                            '<a href="%s">%s</a>' % (H.escape(n['url']), H.escape(n['zh']))
+                                            if n.get('url') else H.escape(n.get('zh', '')))
+                        for n in _news[:5])
+        news_html = ('<p style="margin-top:10px"><b>方程式新闻 · 相关快讯</b>（自动筛选最近 72 小时）</p>'
+                     '<ul class="rules">%s</ul>' % items)
+
     return """
 <h2>★ 最新 FOMC：点阵图与新闻面</h2>
 <div class="help">
@@ -900,10 +910,11 @@ def fomc_top(series, m, cfg, light=None):
 图上能识别 %d 个点（有重叠）。<b>为什么 19 个点、投票却是 12 票？</b>因为只有 12 人有投票权：
 7 位理事 + 纽约联储主席（常任）+ 4 位轮值的地区联储主席；其余 7 位主席也参加预测、但不投票。</p>
 %s
+%s
 </div>""" % (
         head, chart, ''.join(rows), H.escape(sep.get('release') or '—'),
         ('（逐点分布取自 %s）' % H.escape(dots_rel)) if dots_rel else '（逐点分布暂缺）',
-        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt)
+        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, news_html)
 
 
 
@@ -942,15 +953,6 @@ def hayes_window(series, m, cfg):
     hay = series.get('hayes') or []
     hay_updated = series.get('hayes_updated') or ''
 
-    news_html = ''
-    if news:
-        items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
-                                            '<a href="%s">%s</a>' % (H.escape(n['url']), H.escape(n['zh']))
-                                            if n.get('url') else H.escape(n.get('zh', '')))
-                        for n in news[:5])
-        news_html = ('<p><b>方程式新闻 · 相关快讯</b>（自动筛选最近 72 小时）</p>'
-                     '<ul class="rules">%s</ul>' % items)
-
     hay_html = ''
     if hay:
         hrows = ''.join(
@@ -976,11 +978,11 @@ def hayes_window(series, m, cfg):
                        H.escape(str(last.get('date') or '—')),
                        yi(last.get('amt')) if last.get('amt') else '—'))
 
-    if not (news_html or hay_html or rmp_html):
+    if not (hay_html or rmp_html):
         return ''
     ck_html = hayes_checklist(series, m, cfg)
-    return ('<h2>★ 海耶斯窗口：条件清单 · 他的动作 · 新闻面 · RMP 观测</h2>'
-            '<div class="help">%s%s%s%s</div>' % (ck_html, hay_html, rmp_html, news_html))
+    return ('<h2>★ 海耶斯窗口：条件清单 · 他的动作 · RMP 观测</h2>'
+            '<div class="help">%s%s%s</div>' % (ck_html, hay_html, rmp_html))
 
 
 def summary_block(result, cfg):
@@ -1206,7 +1208,7 @@ def usage_block(m, cfg):
 <div class="help">
 <p><b>打开方式：</b>双击桌面「美元流动性监控」。页面开着自己每 5 分钟刷一次，不用手动按刷新。</p>
 <p><b>数据几点更新：</b>SRF 每晚北京 21:30 左右出（夏令时 20:30）；SOFR 第二天早上出；
-准备金 / TGA / 短债每周四出。脚本每 30 分钟拉一次，页面每 5 分钟跳一次，所以最坏等 35 分钟。</p>
+准备金 / TGA / 短债每周四出。脚本每 2 小时拉一次，页面每 5 分钟跳一次，所以最坏等 2 小时多一点。</p>
 <p><b>什么时候会响：</b>只有状态灯变了、或者冒出一条新规则时才弹通知。平时一声不响；响了=有事。</p>
 <p><b>近期日程：</b>%s</p>
 <p><b>想调松紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的项。下面就是当前默认值，
@@ -1261,7 +1263,7 @@ def method_block(cfg):
 <p><b>数据：</b>SRF 每日操作结果、SOFR/EFFR/OBFR、SOMA 持仓来自纽约联储 Markets Data API；
 IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官方公开数据，无需密钥。</p>
 <p><b>方法：</b>把推理拆成 5 条触发规则（SRF、利差、持续挤压、买短债、逼宫线）
-+ 1 条背离信号 + 2 条提醒（FOMC 临近、红灯后金先动复核）+ 1 条背景规则（缓冲），每 30 分钟跑一次，只在状态灯变化或
++ 1 条背离信号 + 2 条提醒（FOMC 临近、红灯后金先动复核）+ 1 条背景规则（缓冲），每 2 小时跑一次，只在状态灯变化或
 新规则出现时通知。数据层做过对账：按日汇总 SRF 操作金额，2026-12-01 得 34.010 十亿美元
 （340.1 亿）、近 12 个月峰值 2025-12-31 得 74.600 十亿美元（746.0 亿），与公开图表逐位一致。</p>
 <p><b>出处：</b>Arthur Hayes，2026-12-02：
