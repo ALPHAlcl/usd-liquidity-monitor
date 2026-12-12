@@ -29,6 +29,17 @@ pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:
 body{margin:0;padding:24px;background:var(--bg);color:var(--tx);
 font:14px/1.6 -apple-system,"PingFang SC","Helvetica Neue",sans-serif}
 .wrap{max-width:980px;margin:0 auto}
+svg{display:block;max-width:100%;height:auto}
+.tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0}
+.tblwrap table{margin:0}
+@media(max-width:760px){
+  body{padding:12px;font-size:13px}
+  h1{font-size:17px} h2{font-size:13px;margin:20px 0 8px}
+  th,td{padding:6px 7px;font-size:12px}
+  ul.rules{padding-left:16px}
+  .card{padding:10px}
+  .v{font-size:18px}
+}
 h1{font-size:20px;margin:0 0 4px}
 h2{font-size:15px;margin:28px 0 10px;color:var(--dim);font-weight:600;letter-spacing:.04em}
 .sub{color:var(--dim);font-size:12px}
@@ -711,7 +722,10 @@ def render(series, state, cfg, result):
                wan(cfg['reserves_low']), yi(cfg['rrp_low']),
                yi(cfg['bills_purchase_wow'])))
 
-    return head + ''.join(body) + foot + '</div></body></html>'
+    html = head + ''.join(body) + foot + '</div></body></html>'
+    # 窄屏友好：表格各自横向滚动，不把整页撑宽
+    html = html.replace('<table', '<div class="tblwrap"><table').replace('</table>', '</table></div>')
+    return html
 
 
 
@@ -794,8 +808,8 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
         # 上次 SEP 的中位（灰色短横线）
         if prev and prev.get(key) is not None:
             yp = y_of(float(prev[key]))
-            out.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#8b949e" '
-                       'stroke-width="2" opacity="0.75"/>' % (cx - 26, yp, cx + 26, yp))
+            out.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#e6edf3" '
+                       'stroke-width="2.5" opacity="0.55"/>' % (cx - 26, yp, cx + 26, yp))
         # 中位标记（SEP 上报值四舍五入到 0.1；和点阵实际值不一致时并列标出）
         if m is not None:
             dm = (dots.get(key) or {}).get('median')
