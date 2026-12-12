@@ -165,7 +165,7 @@ def main(argv):
     # 5) 状态灯文案
     light = result['light']
     light_txt = {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
-                 'red': '买短债已启动', 'grey': '数据不足'}.get(light, '')
+                 'red': 'RMP 已启动', 'grey': '数据不足'}.get(light, '')
     if light_txt:
         check('状态灯文案：' + light_txt, light_txt in t)
 

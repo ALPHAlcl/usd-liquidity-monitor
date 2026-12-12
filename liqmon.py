@@ -483,8 +483,17 @@ def ret_over(prices, field, n=20):
 
 HAYES_FILE = os.path.join(DATA, 'liq-hayes.json')
 TSY_FILE = os.path.join(DATA, 'liq-tsy.json')
+RMP_SCHED_FILE = os.path.join(DATA, 'liq-rmp-sched.json')
+RMP_PAGE = ('https://www.newyorkfed.org/markets/domestic-market-operations/'
+            'monetary-policy-implementation/treasury-securities/'
+            'treasury-securities-operational-details')
+RMP_PAT = re.compile(
+    r'(\d{1,2}/\d{1,2}/\d{4})\s*-\s*(\d{1,2}/\d{1,2}/\d{4})\s+'
+    r'The Desk plans to conduct approximately \$([\d.]+) billion in reinvestment purchases and '
+    r'(no reserve management purchases|an additional approximately \$([\d.]+) billion '
+    r'in reserve management purchases)')
 STMT_FILE = os.path.join(DATA, 'liq-statement.json')
-TSY_API = 'https://markets.newyorkfed.org/api/tsy/purchases/results/summary/last/12.json'
+TSY_API = 'https://markets.newyorkfed.org/api/tsy/purchases/results/summary/last/100.json'
 
 
 def fetch_tsy_purchases():
@@ -505,6 +514,40 @@ def fetch_tsy_purchases():
     write_json_atomic(TSY_FILE, {'ops': out})
     _cache_mark('tsy')
     return out
+
+
+def parse_rmp_schedule(html_text):
+    """解析官方操作周期表：每期「再投资购买」和「RMP 新增购买」计划金额（十亿美元）"""
+    t = H.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ',
+                     re.sub(r'<script.*?</script>|<style.*?</style>', '', html_text, flags=re.S))))
+    out = []
+    for m in RMP_PAT.finditer(t):
+        rmp = 0.0 if m.group(4).startswith('no') else float(m.group(5))
+        def iso(x):
+            mm, dd, yy = x.split('/')
+            return '%s-%02d-%02d' % (yy, int(mm), int(dd))
+        out.append({'start': iso(m.group(1)), 'end': iso(m.group(2)),
+                    'reinvest': float(m.group(3)), 'rmp': rmp})
+    return out[:14]
+
+
+def fetch_rmp_schedule():
+    """官方 RMP 计划（比「已执行结果」早，且能区分再投资 vs 新增 RMP）"""
+    if _cache_fresh('rmp_sched', 6):
+        cached = load_json(RMP_SCHED_FILE, None) or {}
+        if cached.get('periods'):
+            return cached
+    h = http_get(RMP_PAGE, timeout=25, retries=1,
+                 ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+                    'Chrome/131 Safari/537.36').decode('utf-8', 'replace')
+    periods = parse_rmp_schedule(h)
+    if not periods:
+        return load_json(RMP_SCHED_FILE, None) or {}
+    data = {'periods': periods, 'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
+            'source': RMP_PAGE}
+    write_json_atomic(RMP_SCHED_FILE, data)
+    _cache_mark('rmp_sched')
+    return data
 
 
 def fetch_hayes_activity():
@@ -1036,6 +1079,25 @@ def evaluate(series, cfg):
     metrics['tsy_7d_max'] = max((o['amt'] for o in recent), default=None)
     metrics['tsy_7d_n'] = len(recent) if recent else 0
     metrics['tsy_last'] = (tsy[-1] if tsy else None)
+    rp = ((series.get('rmp_sched') or {}).get('periods') or [])
+    if rp:
+        metrics['rmp_period'] = rp[0]
+        metrics['rmp_prev'] = rp[1] if len(rp) > 1 else None
+
+    # ===== 官方 RMP 公告：比「已执行结果」更早、也是海耶斯「恢复买债」的直接证据 =====
+    cur_rmp = (metrics.get('rmp_period') or {}).get('rmp')
+    prev_rmp = (metrics.get('rmp_prev') or {}).get('rmp')
+    rmp_announced = bool(cur_rmp and cur_rmp > 0)
+    if cur_rmp and cur_rmp > 0:
+        per = metrics['rmp_period']
+        restart = (prev_rmp is not None and prev_rmp == 0)
+        rules.append({'id': 'RMP_RESTART', 'level': 'trigger' if restart else 'info',
+                      'text': '纽约联储公告%sRMP：%s—%s 计划额外购买约 %.0f 亿美元短债'
+                              '（同期再投资 %.0f 亿）%s'
+                              % ('重启' if restart else '继续',
+                                 per['start'], per['end'], cur_rmp * 10, per['reinvest'] * 10,
+                                 '；上期 RMP 为 0 → 海耶斯的「恢复买债」条件成立' if restart else ''),
+                      'value': cur_rmp * 1e9})
     metrics['zec_px'] = last_price(prices, 'zec')
     metrics['zec_ret20'] = ret_over_closed(prices, 'zec', 20)
     metrics['zec_ret60'] = ret_over_closed(prices, 'zec', 60)
@@ -1144,7 +1206,7 @@ def evaluate(series, cfg):
                       'text': 'SRF 连续 %d 个交易日 ≥ %.0f 亿' % (persist, cfg['srf_stress_abs'] / 1e8),
                       'value': persist})
 
-    if rmp_started:
+    if rmp_started or rmp_announced:
         light = 'red'
         g20, b20 = metrics.get('gold_ret20'), metrics.get('btc_ret20')
         if g20 is not None and b20 is not None:
@@ -1174,7 +1236,7 @@ def value_at_weekly(weekly, wkeys, field):
 
 def light_text(light):
     return {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
-            'red': '买短债疑似启动（海耶斯说的底部信号）', 'grey': '数据不足'}.get(light, light or '—')
+            'red': 'RMP 已启动（官方公告或短债周增过线）', 'grey': '数据不足'}.get(light, light or '—')
 
 
 # ---------------------------------------------------------------- 通知
@@ -1388,6 +1450,7 @@ def collect(series, cfg, backfill=False):
         ('zec', fetch_zec),
         ('tsy', fetch_tsy_purchases),
         ('hayes', fetch_hayes_activity),
+        ('rmp_sched', fetch_rmp_schedule),
     ]
 
     results = {}
@@ -1421,7 +1484,7 @@ def collect(series, cfg, backfill=False):
     if hv.get('items'):
         series['hayes'] = hv['items']
         series['hayes_updated'] = hv.get('updated') or ''
-    for k in ('sep', 'statement', 'news', 'tsy'):
+    for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched'):
         v = results.get(k)
         if v:
             series[k] = v

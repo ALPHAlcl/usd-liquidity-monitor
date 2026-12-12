@@ -16,6 +16,7 @@ RULE_NAMES = {
     'DIVERGENCE': '金涨纳指跌（背离买入信号）',
     'FOMC_WATCH': 'FOMC 决议临近',
     'RMP_OPS': 'RMP 直观测（大额购买）',
+    'RMP_RESTART': '官方公告 RMP 重启',
 }
 
 CSS = """
@@ -415,7 +416,7 @@ def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
 def badge(light):
     cls = {'green': 'b-grn', 'yellow': 'b-ylw', 'red': 'b-red'}.get(light, 'b-gry')
     txt = {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
-           'red': '买短债疑似启动', 'grey': '数据不足'}.get(light, light)
+           'red': 'RMP 已启动', 'grey': '数据不足'}.get(light, light)
     return '<span class="badge %s">%s</span>' % (cls, H.escape(txt))
 
 
@@ -521,6 +522,9 @@ def render(series, state, cfg, result):
     ws = (series.get('tsy') or [])
     rmp_rows = [(o['date'], o['amt']) for o in ws if o.get('amt')]
     rmp_chart = chart(rmp_rows[-40:], 10e9, annotate_last=True)
+    plans = ((series.get('rmp_sched') or {}).get('periods') or [])[:13]
+    plan_rows = [(p['start'], p['rmp'] * 1e9) for p in reversed(plans)]   # 时间正序
+    rmp_plan_chart = chart(plan_rows, 0.1, annotate_last=True) if plan_rows else '<div class="empty">暂无</div>'
 
     # 图表：利差折线 / 资产归一化 / 状态带 / 周度双线与短债柱
     spread_pts = []
@@ -675,8 +679,10 @@ def render(series, state, cfg, result):
             asset_chart,
             '<h2>二、资金面图</h2>',
             '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
-            '<h3 class="cap">RMP 直观测 · 纽约联储每笔短债购买（近 40 笔，橙柱=单笔 ≥100 亿'
-            '＝海耶斯说的 $10bn 量级；蓝柱=日常滚动 17–36 亿）</h3>', rmp_chart,
+            '<h3 class="cap">RMP 官方计划 · 每个操作周期的「新增 RMP 购买」'
+            '（橙柱=本期 100 亿重启；灰/蓝=0 表示暂停期；和再投资分开算）</h3>', rmp_plan_chart,
+            '<h3 class="cap">已执行短债购买（结果口径，含到期再投资；蓝柱=日常滚动，'
+            '橙柱=单笔 ≥100 亿）</h3>', rmp_chart,
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
             '<h3 class="cap">近 90 个交易日状态带（每天一列，<b>只用 SRF 峰值与利差回算</b>，不含买债/逼宫，所以历史颜色 ≠ 当天灯）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
@@ -964,7 +970,7 @@ def fomc_top(series, m, cfg, light=None):
                    % ('%.0f' % m['ndx_px'], '%.0f' % m['ndx_mar_low'],
                       (m['ndx_px'] / m['ndx_mar_low'] - 1) * 100))
         rd += '；灯 = %s。' % {'green': '绿（无压力）', 'yellow': '黄（挤压/逼宫）',
-                              'red': '红（疑似买债）', 'grey': '灰（数据不足）'}.get(light, '—')
+                              'red': '红（RMP 已启动）', 'grey': '灰（数据不足）'}.get(light, '—')
         steps.append(rd)
     # ⑦ 下一步盯什么
     watch = ['周四 H.4.1：准备金 / SOMA 短债有没有动（RMP 的唯一硬证据）',
@@ -1015,7 +1021,12 @@ def hayes_checklist(series, m, cfg):
         ck.append(('联储口头承认 AI/网络风险', bool(st.get('ai_mention')),
                    '12-09 声明未提' if not st.get('ai_mention') else '已提：%s' % '、'.join(st.get('ai_terms') or [])))
         ck.append(('不再加息', st.get('action') != '加息', '最近一次是%s' % (st.get('action') or '—')))
-    if m.get('bills_wow') is not None:
+    per = m.get('rmp_period') or {}
+    if per.get('rmp'):
+        ck.append(('恢复买债（RMP）', True,
+                   '官方公告：%s—%s 计划额外购买约 %.0f 亿美元短债（再投资另 %.0f 亿）'
+                   % (per['start'], per['end'], per['rmp'] * 10, per['reinvest'] * 10)))
+    elif m.get('bills_wow') is not None:
         ck.append(('恢复买债（RMP）', m['bills_wow'] >= cfg['bills_purchase_wow'],
                    '短债周增 %s，触发线 %s' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
     best = max([x for x in (m.get('gold_ret20'), m.get('btc_ret20')) if x is not None] or [None])
@@ -1055,17 +1066,28 @@ def hayes_window(series, m, cfg):
     tsy7 = m.get('tsy_7d_amt')
     tsy_n = m.get('tsy_7d_n') or 0
     last = m.get('tsy_last') or {}
+    per = m.get('rmp_period') or {}
     rmp_html = ''
+    if per.get('rmp') is not None:
+        prev = m.get('rmp_prev') or {}
+        rmp_html = ('<p style="margin-top:10px"><b>RMP 官方计划（纽约联储操作周期表）</b>：'
+                    '<b>%s — %s</b>　计划再投资 <b>%.0f 亿美元</b> + 额外 RMP <b>%.0f 亿美元</b>；'
+                    '上期（%s—%s）RMP 为 %.0f 亿%s。'
+                    '<span style="color:#8b949e">——RMP 是「新增」购买，再投资只是到期续买；'
+                    '两者的比例才是判断扩表力度的关键。已执行结果见下表/资金面图。</span></p>'
+                    % (H.escape(per.get('start') or ''), H.escape(per.get('end') or ''),
+                       (per.get('reinvest') or 0) * 10, (per.get('rmp') or 0) * 10,
+                       H.escape(str(prev.get('start') or '—')), H.escape(str(prev.get('end') or '—')),
+                       (prev.get('rmp') or 0) * 10,
+                       ' → 8 月以来首次重启' if (prev.get('rmp') == 0 and per.get('rmp') > 0) else ''))
     if tsy7 is not None:
-        rmp_html = ('<p style="margin-top:10px"><b>RMP 直观测（纽约联储实际购买操作）</b>：'
-                    '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s，单笔最大 %s。'
-                    '<span style="color:#8b949e">日常单笔规模 17–36 亿；若出现单笔 ≥ 100 亿'
-                    '（即他说的 $10bn 量级）会自动出一条提醒。这些操作含到期再投资的滚动购买，'
-                    '不等于净扩表——净额仍看周度 SOMA 短债增减；逐笔走势见「二、资金面图」第 2 张 RMP 柱状图。</span></p>'
-                    % (tsy_n, yi(tsy7) if tsy7 else '—',
-                       H.escape(str(last.get('date') or '—')),
-                       yi(last.get('amt')) if last.get('amt') else '—',
-                       yi(m.get('tsy_7d_max')) if m.get('tsy_7d_max') else '—'))
+        rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
+                     '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
+                     '<span style="color:#8b949e">单笔 ≤ 100 亿的日常购买多为再投资滚动，'
+                     'RMP 新增要等执行后在结果里体现；超 100 亿的单笔会自动提醒。</span></p>'
+                     % (tsy_n, yi(tsy7) if tsy7 else '—',
+                        H.escape(str(last.get('date') or '—')),
+                        yi(last.get('amt')) if last.get('amt') else '—'))
 
     if not (hay_html or rmp_html):
         return ''
@@ -1243,8 +1265,9 @@ def help_block(m, cfg):
 <p><span class="badge b-ylw" style="margin-left:0">黄 · 挤压/逼宫</span>
 出事了：窗口被挤爆、借钱利息反常、或者纳指跌破逼宫线，三种里任何一种，但美联储还没动手。
 <b>这个阶段最要盯</b>，因为下一步就是它认怂买债。</p>
-<p><span class="badge b-red" style="margin-left:0">红 · 疑似买债</span>
-短债周增过线，美联储疑似开始买债。说「疑似」，因为周增还混着到期再投资，要等官方公告确认。
+<p><span class="badge b-red" style="margin-left:0">红 · RMP 已启动</span>
+两个来源任一成立就亮红：①<b>纽约联储官方公告的 RMP 计划 &gt; 0</b>（最硬，公告即确认，
+但购买要到下个操作周期才执行）；②短债<b>周增过线</b>（结果口径，含再投资，所以叫「疑似」）。
 <b>按海耶斯原文，「救市」至少包含两件事：不再加息 + 恢复买债</b>——红灯只覆盖第二件，第一件要看 FOMC。
 他确实把这步叫底部信号，但本页回测显示：买债后 60 天金和币中位收益是负的。</p>
 <p><span class="badge b-gry" style="margin-left:0">灰 · 没数据</span>
@@ -1330,7 +1353,8 @@ def limits_block():
 并标明「更新于」。RMP 直观测取自纽约联储操作结果，但其中含到期再投资的滚动购买，必须与周度 SOMA 净增交叉验证。
 <br>
 5. 只回答「条件是否成立」，不预测价格</dt>
-<dd>红灯 = 短债周增过线（疑似买债，需官方公告确认），不等于立刻上涨；绿灯也不代表安全。
+<dd>红灯有两种来源：官方公告的 RMP 计划（确认将于下期执行）、或短债周增过线（含再投资）。
+两者都不等于价格立刻上涨（本页回测：公告/买债后 60 日金和币中位收益为负）；绿灯也不代表安全。
 所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>
 </dl>
 </div>"""
