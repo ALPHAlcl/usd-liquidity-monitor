@@ -914,6 +914,35 @@ def fomc_top(series, m, cfg, light=None):
                              % ('p-sig' if ok else 'p-warn', '✓' if ok else '✗', name, H.escape(note))
                              for name, ok, note in ck))
 
+    # ---------- 海耶斯本人动作（他的 X / Lookonchain 链上） ----------
+    hay = series.get('hayes') or []
+    hay_updated = (series.get('hayes_updated') or '')
+    hay_html = ''
+    if hay:
+        hrows = ''.join(
+            '<li><span style="color:#8b949e">%s</span> <b>[%s]</b> %s</li>'
+            % (H.escape(i.get('time', '')), H.escape(i.get('src', '')),
+               ('<a href="%s">%s</a>' % (H.escape(i['url']), H.escape(i['text']))
+                if i.get('url') else H.escape(i.get('text', ''))))
+            for i in hay[:4])
+        hay_html = ('<p style="margin-top:10px"><b>海耶斯本人动作</b>（他的 X + Lookonchain 链上追踪，'
+                    '自动筛「买入/加仓/翻倍」类）%s</p><ul class="rules">%s</ul>'
+                    % (('（更新于 %s）' % H.escape(hay_updated)) if hay_updated else '', hrows))
+
+    # ---------- RMP 直观测（NY Fed 实际购买操作，比周度 SOMA 快） ----------
+    tsy7 = m.get('tsy_7d_amt')
+    tsy_n = m.get('tsy_7d_n') or 0
+    last = m.get('tsy_last') or {}
+    rmp_html = ''
+    if tsy7 is not None:
+        rmp_html = ('<p style="margin-top:10px"><b>RMP 直观测（纽约联储实际购买操作）</b>：'
+                    '近 7 天 <b>%d 笔</b>、合计 <b>%s</b>；最近一笔 %s %s。'
+                    '<span style="color:#8b949e">注意：这些操作含到期再投资的滚动购买，'
+                    '不等于净扩表——净额仍看周度 SOMA 短债增减。</span></p>'
+                    % (tsy_n, yi(tsy7) if tsy7 else '—',
+                       H.escape(str(last.get('date') or '—')),
+                       yi(last.get('amt')) if last.get('amt') else '—'))
+
     news_html = ''
     if news:
         items = ''.join('<li>%s %s</li>' % (H.escape(n.get('time', '')),
@@ -938,10 +967,13 @@ def fomc_top(series, m, cfg, light=None):
 %s
 %s
 %s
+%s
+%s
 </div>""" % (
         head, chart, ''.join(rows), H.escape(sep.get('release') or '—'),
         ('（逐点分布取自 %s）' % H.escape(dots_rel)) if dots_rel else '（逐点分布暂缺）',
-        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, ck_html, news_html)
+        sum(x.get('n') or 0 for x in dots.values()) if dots else 0, ana_txt, ck_html, news_html,
+        hay_html, rmp_html)
 
 
 def summary_block(result, cfg):

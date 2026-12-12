@@ -40,6 +40,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+from email.utils import parsedate_to_datetime
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -477,6 +478,76 @@ def ret_over(prices, field, n=20):
 
 # ---------------------------------------------------------------- 点阵图 / 新闻面
 
+HAYES_FILE = os.path.join(DATA, 'liq-hayes.json')
+TSY_API = 'https://markets.newyorkfed.org/api/tsy/purchases/results/summary/last/12.json'
+
+
+def fetch_tsy_purchases():
+    """纽约联储「Outright Bill Purchase」实际操作：RMP 的直观测（比周度 SOMA 快）
+    注意：含到期再投资的滚动购买，不等于净扩表。"""
+    d = json.loads(http_get(TSY_API, timeout=20, retries=1).decode('utf-8', 'replace'))
+    ops = (d.get('treasury') or {}).get('auctions') or []
+    out = []
+    for x in ops:
+        amt = x.get('totalParAmtAccepted')
+        out.append({'date': x.get('operationDate'), 'type': x.get('operationType'),
+                    'amt': float(amt) if amt else None})
+    out.sort(key=lambda o: o['date'] or '')
+    return out
+
+
+def fetch_hayes_activity():
+    """Hayes 本人 X + Lookonchain 链上追踪：他的买入/加仓动作（0 key，走 fxtwitter）"""
+    def tw(acct):
+        u = 'https://api.fxtwitter.com/2/profile/%s/statuses' % acct
+        d = json.loads(http_get(u, timeout=20, retries=1).decode('utf-8', 'replace'))
+        return d.get('results') or []
+
+    def bj(ts):
+        try:
+            return parsedate_to_datetime(ts).astimezone(TZ).strftime('%m-%d %H:%M')
+        except Exception:
+            return (ts or '')[:16]
+
+    items, seen = [], set()
+    try:
+        for t in tw('CryptoHayes')[:15]:
+            txt = (t.get('text') or '').strip()
+            if not txt or t.get('id') in seen:
+                continue
+            if re.search(r'testnet|RPC|validator|faucet', txt, re.I):
+                continue          # 项目更新类，不是他的仓位动作
+            if not re.search(r'bought|buy|doubled|accumul|added|RMP|printing|pivot|position|risk',
+                             txt, re.I):
+                continue
+            seen.add(t.get('id'))
+            items.append({'time': bj(t.get('created_at')),
+                          'src': '他本人 X', 'text': txt[:220],
+                          'url': t.get('url') or ''})
+    except Exception:
+        pass
+    try:
+        for t in tw('lookonchain')[:30]:
+            txt = (t.get('text') or '').strip()
+            if 'Hayes' not in txt or t.get('id') in seen:
+                continue
+            seen.add(t.get('id'))
+            items.append({'time': bj(t.get('created_at')),
+                          'src': 'Lookonchain（链上）', 'text': txt[:220],
+                          'url': t.get('url') or ''})
+    except Exception:
+        pass
+    if not items:
+        prev = load_json(HAYES_FILE, None) or {}
+        return prev.get('items') or []
+    items.sort(key=lambda x: x['time'], reverse=True)
+    items = items[:6]
+    write_json_atomic(HAYES_FILE, {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
+                                   'items': items})
+    return items
+
+
+
 SEP_FILE = os.path.join(DATA, 'liq-sep.json')
 DOTS_FILE = os.path.join(DATA, 'liq-dots.json')
 NEWS_FILE = os.path.join(DATA, 'liq-news.json')
@@ -907,6 +978,12 @@ def evaluate(series, cfg):
     metrics['real10_chg20'] = ret_over_closed(prices, 'real10', 20)
     metrics['dxy_chg20'] = ret_over_closed(prices, 'dxy', 20)
 
+    tsy = series.get('tsy') or []
+    cutoff = (datetime.now(timezone.utc).date() - timedelta(days=7)).isoformat()
+    recent = [o for o in tsy if (o.get('date') or '') >= cutoff and o.get('amt')]
+    metrics['tsy_7d_amt'] = sum(o['amt'] for o in recent) if recent else None
+    metrics['tsy_7d_n'] = len(recent) if recent else 0
+    metrics['tsy_last'] = (tsy[-1] if tsy else None)
     metrics['zec_px'] = last_price(prices, 'zec')
     metrics['zec_ret20'] = ret_over_closed(prices, 'zec', 20)
     metrics['zec_ret60'] = ret_over_closed(prices, 'zec', 60)
@@ -1249,6 +1326,8 @@ def collect(series, cfg, backfill=False):
         ('statement', fetch_statement),
         ('news', fetch_news),
         ('zec', fetch_zec),
+        ('tsy', fetch_tsy_purchases),
+        ('hayes', fetch_hayes_activity),
     ]
 
     results = {}
@@ -1278,7 +1357,9 @@ def collect(series, cfg, backfill=False):
         for day, v in results['zec'].items():
             prices.setdefault(day, {})['zec'] = v
     # 点阵图 / 决议 / 新闻：抓到就用新的，失败保留上次
-    for k in ('sep', 'statement', 'news'):
+    if results.get('hayes'):
+        series['hayes_updated'] = datetime.now(TZ).strftime('%m-%d %H:%M')
+    for k in ('sep', 'statement', 'news', 'hayes', 'tsy'):
         v = results.get(k)
         if v:
             series[k] = v
