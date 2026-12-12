@@ -6,7 +6,7 @@ name: monitor
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "0 */2 * * *"   # 每 2 小时；数据日/周级，不必 30 分钟
   workflow_dispatch:
 
 permissions:
