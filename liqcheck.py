@@ -135,6 +135,12 @@ def main(argv):
         check('出处顺序（二在 三之前）', txt.find('出处二') < txt.find('出处三'))
         check('近期日程不重复', txt.count('近期日程') == 1)
         check('结论标题只出现一次', raw.count('<div class="tag">结论</div>') == 1)
+        # 图表悬停提示：数量够、内容干净、点阵单位正确（曾出现 412.500%）
+        tips = re.findall(r'data-tip="([^"]*)"', raw)
+        check('图表悬停提示存在', len(tips) >= 300, '%d 个' % len(tips))
+        check('提示内容干净', not any(('None' in t or 'nan' in t or '%s' in t) for t in tips))
+        check('点阵提示单位正确', not any('412.' in t for t in tips))
+        check('提示脚本已注入', "closest('[data-tip]')" in raw)
     except OSError:
         pass
 

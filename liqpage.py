@@ -123,7 +123,10 @@ TIP_JS = '''<script>
       tip.style.left=x+'px'; tip.style.top=y+'px';
     }
     document.addEventListener('mousemove', show);
-    document.addEventListener('mouseleave', function(){tip.style.display='none';});
+    document.addEventListener('click', show);          // 触屏/点按也能看
+    document.addEventListener('mouseout', function(e){
+      if(e.target&&e.target.closest&&e.target.closest('[data-tip]')) tip.style.display='none';
+    });
     document.addEventListener('scroll', function(){tip.style.display='none';}, true);
   }
   if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded', init);}else{init();}
@@ -268,7 +271,8 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
             ev = dict(extra[0][1]).get(d)
             if ev is not None:
                 tip_txt += '\n%s：%s' % (names[1], yfmt % ev)
-        parts.append('<rect x="%.1f" y="14" width="%.1f" height="%d" fill="transparent"%s/>'
+        parts.append('<rect x="%.1f" y="14" width="%.1f" height="%d" fill="transparent" '
+                     'pointer-events="all"%s/>'
                      % (X(i) - step / 2, max(step, 1), HH - pad_b - 14, _tip(tip_txt)))
     for ec, eps in (extra or []):
         # 第二条线用独立刻度：右侧再画一列标签，避免两条线量纲不同被压平
@@ -352,7 +356,8 @@ def multi_line(series_list, max_n=120):
             v = idx[label].get(d)
             if v is not None:
                 lines.append('%s：%.0f（起点=100）' % (label, v))
-        parts.append('<rect x="%.1f" y="14" width="%.1f" height="%d" fill="transparent"%s/>'
+        parts.append('<rect x="%.1f" y="14" width="%.1f" height="%d" fill="transparent" '
+                     'pointer-events="all"%s/>'
                      % (X(i) - step2 / 2, max(step2, 1), HH - pad_b - 14, _tip('\n'.join(lines))))
     d0 = out[0][2][0][0]
     d1 = out[0][2][-1][0]
@@ -785,7 +790,7 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
                     col, op = '#58a6ff', 0.95          # 等于当前
                 out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="%s" opacity="%.2f"%s/>'
                            % (x0 + i * step, y, col, op,
-                              _tip('%s 年 · 一位委员的利率中点预测：%.3f%%' % (label, rate * 100))))
+                              _tip('%s 年 · 一位委员的利率中点预测：%.3f%%' % (label, rate))))
         # 上次 SEP 的中位（灰色短横线）
         if prev and prev.get(key) is not None:
             yp = y_of(float(prev[key]))
