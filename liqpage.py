@@ -20,6 +20,7 @@ RULE_NAMES = {
     'LEAD_CONFIRM': '金先动复核',
     'RDE_TIGHT': 'RDE 转紧（准备金开始稀缺）',
     'NFCI_CHG': '金融条件变化',
+    'KRE_STRESS': '区域银行压力',
 }
 
 CSS = """
@@ -908,13 +909,15 @@ def render(series, state, cfg, result):
 
     foot = ('<div class="foot">数据来源：纽约联储 Markets API（SRF 每日操作结果 / SOFR·EFFR·OBFR / '
             'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD、NASDAQ100、DFII10、DTWEXBGS）、'
-            'Binance/Kraken/Coinbase（BTC/PAXG）、Yahoo（黄金）、美联储 SEP + FOMC 声明、'
-            '方程式新闻（api.eqn.news）。全部免 key，0 token。<br>'
+            'Binance/Kraken/Coinbase（BTC/PAXG）、Yahoo（黄金 GC=F、KRE）、美联储 SEP + FOMC 声明、'
+            '纽约联储 RMP 操作周期表 + RDE（xlsx）、方程式新闻（api.eqn.news）、fxtwitter（Hayes 动态）。'
+            '全部免 key，0 token。<br>'
             '逻辑：SRF 用量飙升 → 联储临时接盘 → 缓冲耗尽 → 被迫买短债（RMP）→ 黄金先动、'
             '风险资产见底。<br>'
             '<a href="liq-backtest.html">→ 看规则回测（历史触发点与之后金/币表现）</a><br>'
             '<b>0 token</b>：本页由本地 Python 标准库脚本生成，无 API key、无模型调用、无第三方包；'
-            '每轮约 14 个核心请求；SEP/声明/新闻/Hayes/RMP 走缓存（2–12 小时才抓一次），平均每 2 小时一轮，全部免 key。<br>'
+            '每轮约 20 个请求；SEP/声明/新闻 12–3 小时、Hayes 2 小时、RMP 计划 6 小时、RDE 7 天、KRE 2 小时'
+            '走缓存，平均每 2 小时一轮，全部免 key。<br>'
             '阈值可在 liq-config.json 覆盖：SRF 挤压线 %s / 利差 %s / '
             '准备金下限 %s / RRP 下限 %s / 短债周增 %s。</div>'
             % (yi(cfg['srf_stress_abs']), '%.0fbp' % cfg['spread_stress_bp'],
@@ -1195,7 +1198,7 @@ def fomc_top(series, m, cfg, light=None):
                    % ('%.0f' % m['ndx_px'], '%.0f' % m['ndx_mar_low'],
                       (m['ndx_px'] / m['ndx_mar_low'] - 1) * 100))
         rd += '；灯 = %s。' % {'green': '绿（无压力）', 'yellow': '黄（挤压/逼宫）',
-                              'red': '红（RMP 已启动）', 'grey': '灰（数据不足）'}.get(light, '—')
+                              'red': '红（RMP 计划已公布）', 'grey': '灰（数据不足）'}.get(light, '—')
         steps.append(rd)
     # ⑦ 下一步盯什么
     watch = ['周四 H.4.1：准备金 / SOMA 短债有没有动（RMP 的唯一硬证据）',
@@ -1827,6 +1830,11 @@ def freshness_block(series, m):
     add('纳指100', last_price('ndx'), 3)
     add('10Y 实际利率', last_price('real10'), 5)
     add('美元指数', last_price('dxy'), 7)
+    add('区域银行 KRE', last_price('kre'), 5)
+    _nf = (series.get('nfci') or {}).get('NFCI') or {}
+    add('金融条件 NFCI', max(_nf) if _nf else None, 10)
+    _rde = (series.get('rde') or {}).get('latest') or {}
+    add('准备金需求弹性 RDE', _rde.get('date'), 45)
     sep = (series.get('sep') or {}).get('release')
     add('FOMC 点阵图', sep, 100)
     st = (series.get('statement') or {}).get('date')
