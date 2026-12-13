@@ -141,6 +141,15 @@ def main(argv):
         check('提示内容干净', not any(('None' in t or 'nan' in t or '%s' in t) for t in tips))
         check('点阵提示单位正确', not any('412.' in t for t in tips))
         check('提示脚本已注入', "closest('[data-tip]')" in raw)
+        # 规则 ID 必须全部汉化（曾出现 LEAD_CONFIRM 直接上屏）
+        # 只检查「最近触发记录」那一段（科普里引用规则英文名是有意的）
+        seg = txt[txt.find('最近触发记录'):txt.find('七、')]
+        leaked = [rid for rid in ('LEAD_CONFIRM', 'RMP_OPS', 'RMP_RESTART', 'EQ_BLOOD',
+                                  'DIVERGENCE', 'STRESS_PERSIST', 'BUFFER_THIN') if rid in seg]
+        check('触发记录已汉化', not leaked, '、'.join(leaked))
+        # 分析链与清单口径一致：清单说恢复买债 ✓，正文就不能再说 ✗
+        if ('恢复买债（RMP）' in txt and '官方公告' in txt):
+            check('救市条件口径一致', '恢复买债 ✗' not in txt)
     except OSError:
         pass
 
@@ -168,6 +177,32 @@ def main(argv):
                  'red': 'RMP 已启动', 'grey': '数据不足'}.get(light, '')
     if light_txt:
         check('状态灯文案：' + light_txt, light_txt in t)
+
+    # 5b) 红灯说明必须与真实触发来源一致（曾出现「+53 亿已达触发线 150 亿」这种自相矛盾）
+    try:
+        m = result.get('metrics') or {}
+        bw = m.get('bills_wow')
+        thr = liqmon.DEFAULTS['bills_purchase_wow']
+        if bw is not None and bw < thr:
+            check('未过线时不得声称过线', '已达触发线' not in t)
+        per = m.get('rmp_period') or {}
+        if result.get('light') == 'red' and per.get('rmp'):
+            check('红灯文案含官方公告', '公告重启 RMP' in t)
+    except Exception:
+        pass
+
+    # 5c) 周度表不应把一周拆成两行（相邻 ≤3 天各有一行 = 没合并）
+    try:
+        import datetime as _dt2
+        wd = sorted(set(re.findall(r'(20\d\d-\d\d-\d\d)</td>', t)))
+        split = []
+        for a, b in zip(wd, wd[1:]):
+            gap = (_dt2.date.fromisoformat(b) - _dt2.date.fromisoformat(a)).days
+            if 0 < gap <= 3:
+                split.append('%s/%s' % (a, b))
+        check('周度表已合并同周行', not split, '、'.join(split[:2]))
+    except Exception:
+        pass
 
     # 6) 规则文案与页面对应
     for r in result['rules']:
