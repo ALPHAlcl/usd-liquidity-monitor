@@ -924,7 +924,10 @@ def render(series, state, cfg, result):
         html = html[:k + 6] + nav + html[k + 6:]
 
     # 窄屏友好：表格各自横向滚动，不把整页撑宽
+    # 已经手动包过 .tblwrap 的表格不要重复包（否则会出现嵌套两层）
+    html = html.replace('<div class="tblwrap"><table', '\x00TBL\x00')
     html = html.replace('<table', '<div class="tblwrap"><table').replace('</table>', '</table></div>')
+    html = html.replace('\x00TBL\x00', '<div class="tblwrap"><table')
     return html
 
 
