@@ -27,6 +27,7 @@ RULE_NAMES = {
     'RDE_TIGHT': 'RDE 转紧（准备金开始稀缺）',
     'NFCI_CHG': '金融条件变化',
     'KRE_STRESS': '区域银行压力',
+    'HAYES_BUY': '海耶斯本人买入信号',
 }
 
 CSS = """
@@ -1360,6 +1361,24 @@ def hayes_window(series, m, cfg):
         else:
             hay_html = pos_html
 
+    # 他点名的四个标的（ZEC/HYPE/UNI/ENA）：现价 + 20/60 日 + 自 12-12「doubled」以来
+    _st = m.get('stallions') or {}
+    if _st:
+        _rows = ''.join(
+            '<tr><td>%s</td><td>$%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+            % (sym,
+               ('%.4f' % v['px']) if v.get('px') and v['px'] < 1 else ('%.2f' % v['px']) if v.get('px') else '—',
+               pct(v.get('ret20')), pct(v.get('ret60')), pct(v.get('since_1212')))
+            for sym, v in ((k, _st[k]) for k in ('ZEC', 'HYPE', 'UNI', 'ENA') if k in _st))
+        _tbl = ('<p style="margin-top:10px"><b>他的四匹马（12-12 他点名 doubled 的四个标的）</b>'
+                '　<span style="color:#8b949e">现价与涨跌，用来看「他跟了之后有没有走出来」</span></p>'
+                '<div class="tblwrap"><table><tr><th>代币</th><th>现价</th><th>20 日</th>'
+                '<th>60 日</th><th>自 12-12 加倍以来</th></tr>%s</table></div>' % _rows)
+        if hay_html:
+            hay_html += _tbl
+        else:
+            hay_html = _tbl
+
     tsy7 = m.get('tsy_7d_amt')
     tsy_n = m.get('tsy_7d_n') or 0
     last = m.get('tsy_last') or {}
@@ -1484,16 +1503,27 @@ def summary_block(result, cfg):
                '注意：这不等于联储没工具——SRF、贴现窗口、RMP 都还在；'
                '只是动用它们意味着政策取向发生变化，所以是「信号」而不是「无计可施」。</p>'
                % (wan(m.get('reserves')), yi(m.get('rrp'))))
+    hayes_note = ''
+    _hs = m.get('hayes_signal')
+    if _hs:
+        hayes_note = ('<div class="stale" style="margin:0 0 10px;border-color:#3fb950;color:#3fb950">'
+                      '\U0001f7e2 <b>\u4ed6\u672c\u4eba\u5df2\u4e0b\u573a</b>\uff1a%s \u53d1\u63a8\u300c%s\u300d\u2014\u2014\u70b9\u540d %s\u3002'
+                      '<span style="color:#8b949e">\u8fd9\u662f\u4ed6\u81ea\u5df1\u7684\u4ed3\u4f4d\u52a8\u4f5c\uff0c<b>\u4e0d\u662f\u8054\u50a8\u4fe1\u53f7</b>\uff0c'
+                      '\u6240\u4ee5\u4e0d\u6539\u53d8\u6d41\u52a8\u6027\u706f\uff1b\u8981\u7b49\u7684\u662f\u4ed6\u5267\u672c\u91cc\u7684\u5b8f\u89c2\u6761\u4ef6\u3002</span></div>'
+                      % (H.escape(_hs.get('time') or '\u2014'),
+                         H.escape((_hs.get('text') or '').replace('\n', ' ')[:90]),
+                         H.escape('\u3001'.join(_hs.get('syms') or []) or '\u672a\u63d0\u5177\u4f53\u6807\u7684')))
+
     return """
 <div class="summary">
 <div class="tag">结论</div>
-<p><b>%s</b></p>
+%s<p><b>%s</b></p>
 <p class="src">关键读数：%s。判断依据：SRF 放量 / 利差走阔 / 持续挤压 / 纳指逼宫，任一发生即亮黄灯；「短债周增 ≥ %s」或「官方公告 RMP 计划 > 0」才亮红灯。
 （前两项里的 SRF 飙升、纳指逼宫是海耶斯原文的两条线；利差、准备金/RRP、背离的 +3%% 阈值是本页为可观测化补的。）
 准备金与 RRP 作为<b>背景</b>（缓冲是否耗尽），单独见底不亮灯——因为 RRP 见底是结构性的，
 拿它当触发条件会让灯永远停在黄。数据全部来自纽约联储与美联储官方公开接口，
 免密钥、可复现。资产价格：币安/Kraken/Coinbase 三路自动切换；黄金优先 Yahoo GC=F，失败退 PAXG。</p>
-</div>%s""" % (verdict, fact, yi(cfg['bills_purchase_wow']), ctx)
+</div>%s""" % (hayes_note, verdict, fact, yi(cfg['bills_purchase_wow']), ctx)
 
 
 GLOSSARY = """

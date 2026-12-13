@@ -533,6 +533,40 @@ class TestKre(unittest.TestCase):
         self.assertIn('距 1 年低点', html)
 
 
+class TestHayesSignal(unittest.TestCase):
+    """他本人发买入推 = 面板要等的「下场」信号：分类、规则、四匹马表"""
+
+    def test_kind_tagging(self):
+        def item(text):
+            return liqmon._hayes_item({'created_at': 'Sun Dec 13 21:48:19 +0000 2026',
+                                       'url': 'https://x.com/i/status/1'}, text, '他本人 X', lambda s: '12-14 05:48')
+        a = item("It's time to Send It on crypto risk. My four stallions are: ZEC HYPE UNI ENA")
+        self.assertEqual(a['kind'], 'buy')
+        self.assertIn('ZEC', a['syms'])
+        self.assertEqual(item('I sold some ENA today')['kind'], 'sell')
+        self.assertEqual(item('merch design looks good')['kind'], 'talk')
+
+    def test_rule_and_banner(self):
+        from datetime import datetime, timezone
+        s = make_series()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        s['hayes'] = [{'time': '12-14 05:48', 'iso': now_iso, 'src': '他本人 X',
+                       'text': "It's time to Send It on crypto risk. four stallions: ZEC HYPE UNI ENA",
+                       'url': '', 'kind': 'buy', 'syms': ['ZEC', 'HYPE', 'UNI', 'ENA']}]
+        r = liqmon.evaluate(s, CFG)
+        self.assertTrue(any(x['id'] == 'HAYES_BUY' for x in r['rules']))
+        self.assertIsNotNone(r['metrics'].get('hayes_signal'))
+
+    def test_stallions_table(self):
+        s = make_series()
+        r = liqmon.evaluate(s, CFG)
+        r['metrics']['stallions'] = {'ZEC': {'px': 700.0, 'ret20': -5.0, 'ret60': -30.0, 'since_1212': 2.0},
+                                     'HYPE': {'px': 60.0, 'ret20': -3.0, 'ret60': -20.0, 'since_1212': 3.0}}
+        html = liqpage.render(s, {}, CFG, r)
+        self.assertIn('他的四匹马', html)
+        self.assertIn('自 12-12 加倍以来', html)
+
+
 class TestExternalConfirm(unittest.TestCase):
     """RDE xlsx 解析 + NFCI 指标"""
 

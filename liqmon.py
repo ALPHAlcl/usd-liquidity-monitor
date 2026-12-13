@@ -813,6 +813,66 @@ def fetch_hayes_positions():
     return data
 
 
+HAYES_BUY_PAT = re.compile(r'send it|doubled|bought|buy|adding|accumul|stallions|ape|long\b|'
+                            r'上仓位|加仓|买入', re.I)
+HAYES_SELL_PAT = re.compile(r'sold|selling|trim|reduce|took profit|减仓|卖出|清仓', re.I)
+HAYES_SYMS = ('ZEC', 'HYPE', 'UNI', 'ENA', 'BTC', 'ETH')
+
+
+def _hayes_item(t, txt, src, bj):
+    """把一条推文规整成条目：时间/原文/链接 + 动作类型（buy/sell/talk）"""
+    kind = 'buy' if HAYES_BUY_PAT.search(txt) else ('sell' if HAYES_SELL_PAT.search(txt) else 'talk')
+    iso = ''
+    try:
+        iso = parsedate_to_datetime(t.get('created_at') or '').astimezone(timezone.utc).isoformat()
+    except Exception:
+        pass
+    return {'time': bj(t.get('created_at')), 'iso': iso, 'src': src,
+            'text': txt[:220], 'url': t.get('url') or '', 'kind': kind,
+            'syms': [x for x in HAYES_SYMS if re.search(r'\b%s\b' % x, txt)]}
+
+
+STALLIONS = ('ZEC', 'HYPE', 'UNI', 'ENA')
+
+
+def fetch_stallions():
+    """他点名的四匹马（ZEC 已有）：HYPE/UNI/ENA 现价与 20/60 日涨跌，另算「自 12-12 加倍以来」
+
+    Binance 日线；被 451 封锁时退 CoinGecko（免 key，偶发限流）。
+    """
+    out = {}
+    for sym in STALLIONS:
+        closes = {}
+        try:
+            u = ('https://api.binance.com/api/v3/klines?symbol=%sUSDT&interval=1d&limit=90' % sym)
+            rows = get_json(u)
+            for k in rows or []:
+                day = datetime.fromtimestamp(k[0] / 1000, timezone.utc).strftime('%Y-%m-%d')
+                closes[day] = float(k[4])
+        except Exception:
+            closes = {}
+        if not closes:
+            try:
+                cg = {'HYPE': 'hyperliquid', 'UNI': 'uniswap', 'ENA': 'ethena'}[sym]
+                d = get_json('https://api.coingecko.com/api/v3/coins/%s/market_chart'
+                             '?vs_currency=usd&days=90&interval=daily' % cg)
+                for ts, px in (d.get('prices') or []):
+                    day = datetime.fromtimestamp(ts / 1000, timezone.utc).strftime('%Y-%m-%d')
+                    closes[day] = float(px)
+            except Exception:
+                closes = {}
+        if not closes:
+            continue
+        days = sorted(closes)
+        px = closes[days[-1]]
+        def ret(n):
+            return ((px / closes[days[-1 - n]] - 1) * 100) if len(days) > n else None
+        base = [d for d in days if d <= '2026-12-12']
+        out[sym] = {'px': px, 'ret20': ret(20), 'ret60': ret(60),
+                    'since_1212': ((px / closes[base[-1]] - 1) * 100) if base else None}
+    return out
+
+
 def fetch_hayes_activity():
     prev = load_json(HAYES_FILE, None) or {}
     if _cache_fresh('hayes', 2) and (prev.get('items') or []):
@@ -842,9 +902,7 @@ def fetch_hayes_activity():
                              txt, re.I):
                 continue
             seen.add(t.get('id'))
-            items.append({'time': bj(t.get('created_at')),
-                          'src': '他本人 X', 'text': txt[:220],
-                          'url': t.get('url') or ''})
+            items.append(_hayes_item(t, txt, '他本人 X', bj))
     except Exception:
         pass
     try:
@@ -853,9 +911,7 @@ def fetch_hayes_activity():
             if 'Hayes' not in txt or t.get('id') in seen:
                 continue
             seen.add(t.get('id'))
-            items.append({'time': bj(t.get('created_at')),
-                          'src': 'Lookonchain（链上）', 'text': txt[:220],
-                          'url': t.get('url') or ''})
+            items.append(_hayes_item(t, txt, 'Lookonchain（链上）', bj))
     except Exception:
         pass
     if not items:
@@ -1293,6 +1349,21 @@ def evaluate(series, cfg):
         metrics['rde_sig'] = (None if _l.get('lo95') is None or _l.get('hi95') is None
                               else (_l['lo95'] > 0 or _l['hi95'] < 0))
 
+    # 海耶斯本人的买入动作（他发推「Send It / doubled / bought」时记一条信号，供提醒 + 页面上屏）
+    _stall = series.get('stallions') or {}
+    if _stall:
+        metrics['stallions'] = _stall
+    _hay = [i for i in (series.get('hayes') or []) if i.get('kind') == 'buy' and i.get('iso')]
+    if _hay:
+        _latest = max(_hay, key=lambda i: i['iso'])
+        try:
+            _age = (datetime.now(timezone.utc)
+                    - datetime.fromisoformat(_latest['iso'])).total_seconds() / 86400
+        except Exception:
+            _age = 99
+        if _age <= 3:
+            metrics['hayes_signal'] = _latest
+
     metrics['statement'] = series.get('statement') or {}
     metrics['sep'] = series.get('sep') or {}
 
@@ -1506,6 +1577,16 @@ def evaluate(series, cfg):
                       'text': '纽约联储单笔短债购买 %.0f 亿，超过日常滚动规模（17–36 亿/笔）'
                               % (_mx / 1e8),
                       'value': _mx})
+
+    # 海耶斯本人发买入信号（这是整个面板要等的「下场」动作，不是联储信号，所以不改灯）
+    _hs = metrics.get('hayes_signal')
+    if _hs:
+        rules.append({'id': 'HAYES_BUY', 'level': 'signal',
+                      'text': '海耶斯本人发买入信号（%s）：「%s」——他点名的标的：%s'
+                              % (_hs.get('time') or '—',
+                                 (_hs.get('text') or '').replace('\n', ' ')[:120],
+                                 '、'.join(_hs.get('syms') or []) or '未提具体标的'),
+                      'value': 0})
 
     # 准备金需求弹性（RDE）：95% 区间不含 0 = 准备金开始对利率有推力 → 从「充裕」转向「充足/稀缺」
     if metrics.get('rde_sig'):
@@ -1824,6 +1905,7 @@ def collect(series, cfg, backfill=False):
         ('tsy', fetch_tsy_purchases),
         ('hayes', fetch_hayes_activity),
         ('hayes_pos', fetch_hayes_positions),
+        ('stallions', fetch_stallions),
         ('rde', fetch_rde),
         ('nfci', fetch_nfci),
         ('rmp_sched', fetch_rmp_schedule),
@@ -1868,6 +1950,8 @@ def collect(series, cfg, backfill=False):
         series['fed_assets'] = {d: float(v) * 1e6 for d, v in results['walcl'].items()}
     if results.get('nfci'):
         series['nfci'] = results['nfci']
+    if results.get('stallions'):
+        series['stallions'] = results['stallions']
     for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched', 'hayes_pos', 'rde'):
         v = results.get(k)
         if v:
