@@ -481,7 +481,7 @@ def render(series, state, cfg, result):
             '<div class="n">20 日 %s · 60 日 %s · 他说「BTC 是马、ZEC 是快马」</div></div>'
             '</div>'
             '<div class="note">10Y 实际利率 <b>%s%%</b>（20 日 %s）· 美元指数 <b>%s</b>（20 日 %s）'
-            '—— %s<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
+            '—— %s（实际利率截至 %s、美元指数截至 %s）<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
             '不含当天还没收盘的 K 线（否则同一天不同时刻能算出相反的结论）。</span></div>'
         ) % (H.escape(m.get('gold_src') or 'GC=F'),
              ('%.0f' % m['gold_px']) if m.get('gold_px') else '—',
@@ -496,7 +496,8 @@ def render(series, state, cfg, result):
              ('%.2f' % m['real10']) if m.get('real10') is not None else '—',
              pct(m.get('real10_chg20')),
              ('%.1f' % m['dxy']) if m.get('dxy') is not None else '—',
-             pct(m.get('dxy_chg20')), env)
+             pct(m.get('dxy_chg20')), env,
+             H.escape(str(m.get('real10_date') or '—')), H.escape(str(m.get('dxy_date') or '—')))
 
     rules = result.get('rules') or []
     if rules:
@@ -710,6 +711,7 @@ def render(series, state, cfg, result):
             '<h2>七、看不懂？三分钟看完</h2>', help_block(m, cfg),
             '<h2>八、怎么用</h2>', usage_block(m, cfg),
             '<h2>九、数据源健康</h2>', health_block(m, state, result),
+            '<div class="help"><h3 class="cap">数据时效表（每个来源各自的最新日期）</h3>%s</div>' % freshness_block(series, m),
             '<h2>十、已知局限（这些不是 bug，是数据和方法本身的边界）</h2>', limits_block(),
             '<h2>十一、方法与出处</h2>', method_block(cfg)]
 
@@ -1117,11 +1119,20 @@ def summary_block(result, cfg):
     rules = result.get('rules') or []
     ids = [r['id'] for r in rules]
     if light == 'red':
-        verdict = ('短债周增 %s 已达触发线 %s——联储<b>疑似</b>开始买短债（需核对购买公告，'
-                   '周增还混着到期再投资）。按海耶斯的框架，这是他说的「市场底」标志；'
-                   '但本页回测（2021-12 至今）并不支持「买债后 60 日必涨」，请以回测页为准。'
-                   % (('+%.0f 亿' % (bw / 1e8)) if bw is not None else '—',
-                      yi(cfg['bills_purchase_wow'])))
+        per = m.get('rmp_period') or {}
+        if per.get('rmp'):
+            verdict = ('<b>纽约联储已公告重启 RMP</b>：%s—%s 计划额外购买约 <b>%.0f 亿美元</b>短债'
+                       '（同期再投资 %.0f 亿）——按海耶斯的原文，这就是他说的「恢复买债」。'
+                       '注意：公告 ≠ 已执行（购买从下个操作周期开始），且本页回测（2021-12 至今）'
+                       '并不支持「买债后 60 日必涨」，请以回测页为准。'
+                       % (H.escape(per.get('start') or ''), H.escape(per.get('end') or ''),
+                          (per.get('rmp') or 0) * 10, (per.get('reinvest') or 0) * 10))
+        else:
+            verdict = ('短债周增 %s 已达触发线 %s——联储<b>疑似</b>开始买短债（需核对购买公告，'
+                       '周增还混着到期再投资）。按海耶斯的框架，这是他说的「市场底」标志；'
+                       '但本页回测（2021-12 至今）并不支持「买债后 60 日必涨」，请以回测页为准。'
+                       % (('+%.0f 亿' % (bw / 1e8)) if bw is not None else '—',
+                          yi(cfg['bills_purchase_wow'])))
     elif light == 'yellow':
         if 'EQ_BLOOD' in ids:
             verdict = ('纳指已跌破 2026 年 3 月低点（逼宫线）——按海耶斯《黄仁勋福音》，'
@@ -1156,7 +1167,7 @@ def summary_block(result, cfg):
 <div class="summary">
 <div class="tag">结论</div>
 <p><b>%s</b></p>
-<p class="src">关键读数：%s。判断依据：SRF 放量 / 利差走阔 / 持续挤压 / 纳指逼宫，任一发生即亮黄灯；「短债周增 ≥ %s」才亮红灯。
+<p class="src">关键读数：%s。判断依据：SRF 放量 / 利差走阔 / 持续挤压 / 纳指逼宫，任一发生即亮黄灯；「短债周增 ≥ %s」或「官方公告 RMP 计划 > 0」才亮红灯。
 （前两项里的 SRF 飙升、纳指逼宫是海耶斯原文的两条线；利差、准备金/RRP、背离的 +3%% 阈值是本页为可观测化补的。）
 准备金与 RRP 作为<b>背景</b>（缓冲是否耗尽），单独见底不亮灯——因为 RRP 见底是结构性的，
 拿它当触发条件会让灯永远停在黄。数据全部来自纽约联储与美联储官方公开接口，
@@ -1395,6 +1406,58 @@ AI 实验室需要恐慌来换救市 → 联储把网络/AI 风险纳入政策 �
 </div>""" % (yi(cfg['srf_stress_abs']), cfg['spread_stress_bp'], wan(cfg['reserves_low']),
              yi(cfg['rrp_low']), yi(cfg['bills_purchase_wow']), int(cfg['stress_persist_days']),
              cfg['diverge_gold_pct'], cfg['diverge_ndx_pct'])
+
+
+def freshness_block(series, m):
+    """数据时效表：每个来源的最新观测日 + 落后天数（对比美东今天）"""
+    daily = series.get('daily') or {}
+    weekly = series.get('weekly') or {}
+    prices = series.get('prices') or {}
+    def last_with(d, f):
+        ks = [k for k in d if d[k].get(f) is not None]
+        return max(ks) if ks else None
+    def last_price(f):
+        ks = [k for k in prices if prices[k].get(f) is not None]
+        return max(ks) if ks else None
+    today = (datetime.now(timezone.utc) - timedelta(hours=5)).date()
+    rows = []
+    def add(label, d, tol):
+        if not d:
+            rows.append((label, '—', '', 'bad')); return
+        try:
+            lag = (today - datetime.strptime(d, '%Y-%m-%d').date()).days
+        except ValueError:
+            lag = None
+        if lag is not None and lag < 0:
+            rows.append((label, d, '计划中', '')); return
+        cls = '' if lag is None or lag <= tol else 'bad'
+        rows.append((label, d, ('%d 天' % lag) if lag is not None else '', cls))
+    add('SRF', last_with(daily, 'srf'), 2)
+    add('SOFR', last_with(daily, 'sofr'), 3)
+    add('IORB', last_with(daily, 'iorb'), 3)
+    add('RRP', last_with(daily, 'rrp'), 3)
+    add('准备金（H.4.1）', last_with(weekly, 'reserves'), 10)
+    add('TGA（H.4.1）', last_with(weekly, 'tga'), 10)
+    add('SOMA 短债', last_with(weekly, 'bills'), 10)
+    add('黄金', last_price('gold'), 3)
+    add('BTC', last_price('btc'), 3)
+    add('ZEC', last_price('zec'), 3)
+    add('纳指100', last_price('ndx'), 3)
+    add('10Y 实际利率', last_price('real10'), 7)
+    add('美元指数', last_price('dxy'), 10)
+    sep = (series.get('sep') or {}).get('release')
+    add('FOMC 点阵图', sep, 100)
+    st = (series.get('statement') or {}).get('date')
+    add('最新决议', st, 45)
+    tr = [o for o in (series.get('tsy') or []) if o.get('date')]
+    add('短债购买（执行）', max(o['date'] for o in tr) if tr else None, 10)
+    rp = ((series.get('rmp_sched') or {}).get('periods') or [])
+    add('RMP 计划（公告）', rp[0]['start'] if rp else None, 40)
+    body = ''.join('<tr><td>%s</td><td>%s</td><td class="%s">%s</td></tr>'
+                   % (lab, dt, cls, lag or '—') for lab, dt, lag, cls in rows)
+    return ('<div class="tblwrap"><table><tr><th>来源</th><th>最新观测日</th><th>落后（美东）</th></tr>'
+            '%s</table></div><p class="q">落后天数超标标黄：说明该来源本身是周频/公告制（如 FOMC 点阵图一年 4 次），'
+            '不代表抓取失败。</p>' % body)
 
 
 def health_block(m, state, result):

@@ -863,6 +863,11 @@ def merge_series(series, srf, sofr, effr, obfr, iorb, rrp, wres, wtga, soma):
     for day, rec in obfr.items():
         daily.setdefault(day, {})['obfr'] = rec['rate']
     for day, v in iorb.items():
+        try:
+            if datetime.strptime(day, '%Y-%m-%d').weekday() >= 5:   # 周六/周日
+                continue
+        except ValueError:
+            pass
         daily.setdefault(day, {})['iorb'] = v
     for day, v in rrp.items():                      # RRPONTSYD 单位：十亿美元
         daily.setdefault(day, {})['rrp'] = v * 1e9
@@ -887,6 +892,16 @@ def prune(series, keep_days=1500):
         d = series.get(key) or {}
         for day in [x for x in d if x < cut or x > today]:   # 未来日期是脏数据，清掉
             del d[day]
+    for key in ('daily',):
+        d = series.get(key) or {}
+        for day in list(d):
+            try:
+                wd = datetime.strptime(day, '%Y-%m-%d').weekday()
+            except ValueError:
+                continue
+            rec = d[day]
+            if wd >= 5 and rec.get('srf') is None and rec.get('sofr') is None:
+                del d[day]      # 周末只有 IORB 的空行（FRED 日频序列会发周末值）
 
 
 # ---------------------------------------------------------------- 规则引擎
@@ -1069,6 +1084,8 @@ def evaluate(series, cfg):
     metrics['price_closed_date'] = max(x for x in (pd_g, pd_b) if x) if (pd_g or pd_b) else None
     metrics['real10'] = last_price(prices, 'real10')
     metrics['dxy'] = last_price(prices, 'dxy')
+    metrics['real10_date'] = last_closed(prices, 'real10')[0]
+    metrics['dxy_date'] = last_closed(prices, 'dxy')[0]
     metrics['real10_chg20'] = ret_over_closed(prices, 'real10', 20)
     metrics['dxy_chg20'] = ret_over_closed(prices, 'dxy', 20)
 
