@@ -17,6 +17,7 @@
   - 阈值本身就是从这段历史里挑的 → 存在 in-sample 偏差
   - 事件之间可能重叠（连续几个月都在触发）
 """
+import bisect
 import os
 import statistics
 import sys
@@ -113,7 +114,7 @@ def fetch_price(binance_sym, kraken_pair, cb_pair, start='2021-12-01', min_rows=
 def fetch_gold_5y():
     """雅虎 5 年日线（可能被限流，失败就只跑币）"""
     url = 'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=5y&interval=1d'
-    d = L.get_json(url)
+    d = L.get_json(url, ua=L.UA_YAHOO)
     r = ((d.get('chart') or {}).get('result') or [None])[0]
     if not r:
         return {}
@@ -149,20 +150,58 @@ def trail(asset, day, n):
     return (b / a - 1) * 100 if a else None
 
 
-def fwd(asset, day, n):
-    """day 之后第 n 个交易日的收益 %"""
-    keys = sorted(asset)
-    if day not in asset:
-        cand = [k for k in keys if k >= day]
-        if not cand:
-            return None
-        day = cand[0]
-    i = keys.index(day)
-    if i + n >= len(keys):
+def build_calendar(*series):
+    """共同时间轴 = 美国交易日（优先纳指，其次黄金；都没有再用 BTC 日线，页面会标注）"""
+    for s in series:
+        if s and len(s) > 200:
+            return sorted(s)
+    for s in series:
+        if s:
+            return sorted(s)
+    return []
+
+
+def asof(asset, day):
+    """<= day 的最近一个收盘（黄金/纳指周末无数据时取前值）"""
+    if not asset:
+        return None, None
+    ks = [k for k in asset if k <= day]
+    if not ks:
+        return None, None
+    k = max(ks)
+    return k, asset[k]
+
+
+def fwd(asset, day, n, cal):
+    """day 之后第 n 个「美国交易日」的收益 %
+
+    所有资产都按同一份交易日历取点（BTC 是 7×24，不能按自己的 K 线数推 20/60，
+    否则所谓「60 日」在 BTC 上是 60 个自然日、在纳指上是 12 周——2026-12-14 审计报告的 #1 问题）
+    """
+    if not asset or not cal:
         return None
-    a = asset[keys[i]]
-    b = asset[keys[i + n]]
-    return (b / a - 1) * 100 if a else None
+    i = bisect.bisect_left(cal, day)
+    if i + n >= len(cal):
+        return None
+    bd, bv = asof(asset, cal[i])
+    ed, ev = asof(asset, cal[i + n])
+    if bv is None or ev is None or bd == ed:
+        return None
+    return (ev / bv - 1) * 100 if bv else None
+
+
+def baseline(asset, cal, n, stride=5):
+    """无条件基准：每隔 stride 个交易日取一个起点，算同样 n 个交易日后的收益"""
+    vals = []
+    for i in range(0, max(0, len(cal) - n - 1), stride):
+        bd, bv = asof(asset, cal[i])
+        ed, ev = asof(asset, cal[i + n])
+        if bv and ev is not None:
+            vals.append((ev / bv - 1) * 100)
+    if not vals:
+        return (0, None, None, None)
+    return (len(vals), statistics.median(vals), statistics.mean(vals),
+            sum(1 for v in vals if v > 0) / len(vals))
 
 
 def main(argv):
@@ -184,6 +223,8 @@ def main(argv):
         gold = fetch_price('PAXGUSDT', 'PAXGUSD', 'PAXG-USD')
     print('  BTC %d 天, 黄金 %d 天, 纳指 %d 天' % (len(btc), len(gold), len(ndx)))
 
+    cal = [d for d in build_calendar(ndx, gold, btc) if d >= START]
+    print('  共同交易日历：%d 天（%s ~ %s）' % (len(cal), cal[0] if cal else '—', cal[-1] if cal else '—'))
     days = sorted(srf)
     # SOMA 持仓是周三时点值、周四才发布 → 以「次日」为可用日，避免前视偏差
     bills_by_day = {}
@@ -199,6 +240,7 @@ def main(argv):
     cfg = L.DEFAULTS
     active_prev = set()
     events = []
+    last_fire = {}
     for idx, d in enumerate(days):
         win = [srf[x]['srf'] for x in days[max(0, idx - 4):idx + 1]]
         peak = max(win) if win else 0
@@ -242,11 +284,18 @@ def main(argv):
             cur.add('DIVERGENCE')
         gap20 = (best - n20) if (best is not None and n20 is not None) else None
 
+        # 事件冷却：同一规则 20 个交易日内只记一次（审计建议：合并连续触发为独立事件）
+        COOLDOWN = 20
+        ci = bisect.bisect_left(cal, d)
         for rid in sorted(cur - active_prev):
+            last = last_fire.get(rid)
+            if last is not None and ci - last < COOLDOWN:
+                continue
+            last_fire[rid] = ci
             events.append({'date': d, 'rule': rid, 'peak': peak, 'spread': spread, 'wow': wow,
                            'gap': gap20,
-                           'gold': {n: fwd(gold, d, n) for n in HORIZONS} if gold else {},
-                           'btc': {n: fwd(btc, d, n) for n in HORIZONS}})
+                           'gold': {n: fwd(gold, d, n, cal) for n in HORIZONS} if gold else {},
+                           'btc': {n: fwd(btc, d, n, cal) for n in HORIZONS}})
         active_prev = cur
 
     # 统计
@@ -279,6 +328,21 @@ def main(argv):
                     row['%s_%d' % (asset, n)] = (0, None, None)
         stats[rid] = row
 
+    # 无条件基准（同样交易日历、同样持有期）
+    base = {}
+    for asset, label in (('btc', 'BTC'), ('gold', '黄金')):
+        ser = btc if asset == 'btc' else gold
+        for n in HORIZONS:
+            base[(asset, n)] = baseline(ser, cal, n) if ser else (0, None, None, None)
+    print('\n无条件基准（任选交易日买入、持有 n 个交易日）：')
+    for asset, label in (('btc', 'BTC'), ('gold', '黄金')):
+        row = []
+        for n in HORIZONS:
+            c, med, mean, pos = base[(asset, n)]
+            if c:
+                row.append('%d日 中位 %+.1f%%（%+.1f%%均值，%.0f%%↑）' % (n, med, mean, pos * 100))
+        print('  %s：%s' % (label, '；'.join(row)))
+
     for rid, r in stats.items():
         print('\n%s：触发 %d 次' % (rid, r['n']))
         for n in HORIZONS:
@@ -290,14 +354,14 @@ def main(argv):
 
     if dry:
         return 0
-    html = render(events, stats, sorted(btc), sorted(gold), bool(gold))
+    html = render(events, stats, sorted(btc), sorted(gold), bool(gold), cal, base)
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write(html)
     print('\n已写：%s' % OUT)
     return 0
 
 
-def render(events, stats, btc_days, gold_days, has_gold):
+def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None):
     def f(v):
         return '%+.1f%%' % v if v is not None else '—'
 
@@ -332,6 +396,17 @@ def render(events, stats, btc_days, gold_days, has_gold):
                      % (label, r['n'],
                         cell('gold_5'), cell('btc_5'), cell('gold_20'),
                         cell('btc_20'), cell('gold_60'), cell('btc_60')))
+
+    if base:
+        def bcell(asset, n):
+            c, med, mean, pos = base.get((asset, n), (0, None, None, None))
+            if not c:
+                return '—'
+            return '%+.1f%%（%.0f%%↑，n=%d）' % (med, pos * 100, c)
+        srows.append('<tr><td>同期基准（任选交易日）</td><td>—</td><td>%s</td><td>%s</td>'
+                     '<td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+                     % (bcell('gold', 5), bcell('btc', 5), bcell('gold', 20),
+                        bcell('btc', 20), bcell('gold', 60), bcell('btc', 60)))
 
     def cell(rid, asset, n):
         c, med, pos = stats.get(rid, {}).get('%s_%d' % (asset, n), (0, None, None))
@@ -392,7 +467,9 @@ def render(events, stats, btc_days, gold_days, has_gold):
 <table><tr><th>规则</th><th>触发次数</th><th>黄金 5 日</th><th>BTC 5 日</th>
 <th>黄金 20 日</th><th>BTC 20 日</th><th>黄金 60 日</th><th>BTC 60 日</th></tr>
 %s</table>
-<div class="note">格子里是「中位数收益（上涨概率，样本数）」。样本很小，不要当统计结论看。</div>
+<div class="note">格子里是「中位数收益（上涨概率，样本数）」；最后一行是<b>同期无条件基准</b>
+（每隔 5 个交易日任选一个起点、持有相同天数的中位收益），用来回答「触发后是不是比随便哪天买更好」。
+样本很小，不要当统计结论看。</div>
 
 <h2>二、最近 %d 次触发明细</h2>
 <table><tr><th>日期</th><th>规则</th><th>SRF 5 日峰值</th><th>利差 bp(T-1)</th><th>bills 周增</th>
@@ -402,7 +479,10 @@ def render(events, stats, btc_days, gold_days, has_gold):
 <h2>三、怎么读这个回测（别误读）</h2>
 <div class="note">口径：SRF 列是当日往前 5 个交易日的峰值（与主页一致）；利差用<b>前一交易日</b>的
 SOFR（当天收盘时还没发布，防前视偏差）。DIVERGENCE 来自《黄仁勋福音》：金/币 20 日 ≥ +3%% 且
-纳指 20 日 ≤ 0。回测用 PAXG 代理金价。事件会重叠（滚动 20 日窗口），样本不独立。</div>
+纳指 20 日 ≤ 0。<b>20/60 日 = 20/60 个美国交易日</b>，BTC/黄金/纳指都已对齐到同一份交易日历
+（此前按各自 K 线条数算，BTC 的「60 日」其实是 60 个自然日，这是 2026-12-14 审阅报告指出的首要技术问题，已修）。
+同一规则 20 个交易日内只记一次（冷却期），避免连续触发被重复计数。
+金价优先雅虎 GC=F，失败时退回 PAXG 并标注。</div>
 
 <div class="help">
 <p><b>1. 这是 in-sample。</b>阈值（200 亿 / 10bp / 200 亿）本来就是照着这段历史挑的，

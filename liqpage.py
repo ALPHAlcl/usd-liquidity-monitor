@@ -13,7 +13,7 @@ RULE_NAMES = {
     'STRESS_PERSIST': '挤压持续',
     'BILLS_PURCHASE': '联储买短债',
     'EQ_BLOOD': '纳指跌破逼宫线',
-    'DIVERGENCE': '金涨纳指跌（背离买入信号）',
+    'DIVERGENCE': '相对强弱背离（金/币领先）',
     'FOMC_WATCH': 'FOMC 决议临近',
     'RMP_OPS': 'RMP 直观测（大额购买）',
     'RMP_RESTART': '官方公告 RMP 重启',
@@ -508,7 +508,7 @@ def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
 def badge(light):
     cls = {'green': 'b-grn', 'yellow': 'b-ylw', 'red': 'b-red'}.get(light, 'b-gry')
     txt = {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
-           'red': 'RMP 已启动', 'grey': '数据不足'}.get(light, light)
+           'red': 'RMP 计划已公布', 'grey': '数据不足'}.get(light, light)
     return '<span class="badge %s">%s</span>' % (cls, H.escape(txt))
 
 
@@ -535,7 +535,9 @@ def render(series, state, cfg, result):
         '<div class="card"><div class="k">SOMA 短债周增</div><div class="v %s">%s</div>'
         '<div class="n">周增 ≥ %s 视为 RMP 启动</div></div>'
         '<div class="card"><div class="k">准备金</div><div class="v %s">%s</div>'
-        '<div class="n">RRP 余额 %s</div></div></div>'
+        '<div class="n">RRP 余额 %s</div></div>'
+        '<div class="card"><div class="k">净流动性（Fed−TGA−RRP）</div><div class="v">%s</div>'
+        '<div class="n">4 周 %s · 13 周 %s · 数据日 %s</div></div></div>'
     ) % (
         int(m.get('srf_window') or cfg.get('srf_window', 5)), yi(m.get('srf_max')),
         H.escape(str(m.get('srf_max_date') or '—')),
@@ -549,7 +551,11 @@ def render(series, state, cfg, result):
         '%.2f%%' % m['effr'] if m.get('effr') is not None else '—',
         'hot' if (bw is not None and bw >= cfg['bills_purchase_wow']) else '',
         syi(bw), yi(cfg['bills_purchase_wow']),
-        'hi' if (rs is not None and rs < cfg['reserves_low']) else '', wan(rs), yi(m.get('rrp')))
+        'hi' if (rs is not None and rs < cfg['reserves_low']) else '', wan(rs), yi(m.get('rrp')),
+        ('%.2f 万亿' % m['netliq']) if m.get('netliq') is not None else '—',
+        ('%+.0f 亿' % (m['netliq_4w'] * 1e4)) if m.get('netliq_4w') is not None else '—',
+        ('%+.0f 亿' % (m['netliq_13w'] * 1e4)) if m.get('netliq_13w') is not None else '—',
+        H.escape(str(m.get('netliq_date') or '—')))
 
     r10, dxy = m.get('real10_chg20'), m.get('dxy_chg20')
     if r10 is not None and dxy is not None:
@@ -575,7 +581,7 @@ def render(series, state, cfg, result):
             '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 距 1 年低点 %s</div></div>'
             '</div>'
             '<div class="note">10Y 实际利率 <b>%s%%</b>（20 日 %s）· 美元指数 <b>%s</b>（20 日 %s）'
-            '—— %s（实际利率截至 %s、美元指数截至 %s）<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
+            '—— %s（实际利率截至 %s、美元贸易加权指数 DTWEXBGS 截至 %s，<b>不是 ICE DXY</b>）<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
             '不含当天还没收盘的 K 线（否则同一天不同时刻能算出相反的结论）。</span></div>'
         ) % (H.escape(m.get('gold_src') or 'GC=F'),
              ('%.0f' % m['gold_px']) if m.get('gold_px') else '—',
@@ -791,10 +797,16 @@ def render(series, state, cfg, result):
     body = [fomc_top(series, m, cfg, light), summary_block(result, cfg),
             hayes_window(series, m, cfg),
             '<h2>一、当前状态</h2>', cards,
-            howto('这四张是资金面的「体温计」：<b>SRF</b> 看有没有人抢着借钱；'
+            howto('这五张是资金面的「体温计」：<b>SRF</b> 看有没有人抢着借钱；'
                   '<b>SOFR−IORB</b> 看借钱比存钱贵多少；<b>短债周增</b> 看联储有没有在买债；'
                   '<b>准备金 / RRP</b> 看系统里还剩多少缓冲（缓冲见底不判灯，只当背景）。'
-                  '每张卡下面的小字就是它的判读线。'), fresh_html, asset_cards,
+                  '每张卡下面的小字就是它的判读线。'
+                  '<b>注意「准备金 3.00 万亿」是观察带，不是稀缺判定</b>：'
+                  '真正的判断依据是纽约联储的「准备金需求弹性（RDE）」——'
+                  '准备金供给变化会不会推高隔夜利率。这里只用来提示方向。'
+                  '<b>净流动性 = 美联储总资产 − 财政部账户(TGA) − 隔夜逆回购(RRP)</b>：'
+                  '它比单看准备金更接近「系统里真正能用的钱」。<b>看变化速度比看绝对水平重要</b>——'
+                  '净流动性低但在回升，往往是拐点前兆。'), fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
             '这里只提供证据，不下结论。</div>',
@@ -1280,6 +1292,25 @@ def hayes_window(series, m, cfg):
                                 W=760, HH=170, small=True)
         rmp_html += howto('蓝柱 = 到期再投资（不扩表）；橙柱 = <b>新增</b> RMP（扩表/放水）；'
                           '灰「0」= 该周期暂停。2026-08 到 11 连续 4 期归零，12/14 起重新亮起 100 亿。')
+    # 四个状态分开（审阅报告建议：公告 ≠ 执行 ≠ 净变化 ≠ 准备金变化）
+    _exec_ops = [o for o in (series.get('tsy') or []) if o.get('date') and per.get('start')
+                 and o['date'] >= per['start'] and o.get('amt')]
+    _exec_amt = sum(o['amt'] for o in _exec_ops)
+    wk = series.get('weekly') or {}
+    _wkd = [d for d in sorted(wk) if wk[d].get('reserves') is not None]
+    _res_chg = None
+    if len(_wkd) >= 2:
+        _res_chg = wk[_wkd[-1]]['reserves'] - wk[_wkd[-2]]['reserves']
+    rmp_html += ('<p style="margin-top:6px"><b>四个状态分开看</b>：'
+                 '① 计划已公布 <b>%s</b>；② 实际已执行 <b>%d 笔 / %s</b>（自 %s 起统计）；'
+                 '③ SOMA 短债净变化 <b>%s</b>（周；已含到期再投资）；'
+                 '④ 准备金周变化 <b>%s</b>。'
+                 '<span style="color:#8b949e">——「已公布」只是排期，不等于钱已经进系统；'
+                 '「准备金变化」才是最接近真实流动性的那一格。</span></p>'
+                 % ('是' if per.get('rmp') else '否',
+                    len(_exec_ops), yi(_exec_amt) if _exec_amt else '—',
+                    H.escape(str(per.get('start') or '—')),
+                    syi(m.get('bills_wow')), wan(_res_chg) if _res_chg is not None else '—'))
     if tsy7 is not None:
         rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
                      '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
@@ -1451,6 +1482,12 @@ def help_block(m, cfg):
          '纽约联储公布的「这个月打算额外买多少短债」——比成交数据早，是放水最硬的先声',
          '0（暂停）', '&gt; 0 = 官宣在买了',
          now((per.get('rmp') or 0) * 1e9 if rmp_on else None, '%.0f 亿' % ((per.get('rmp') or 0) * 10))),
+        ('净流动性（Fed−TGA−RRP）',
+         '美联储总资产扣掉财政部账户和逆回购之后，系统里真正能用的钱；<b>看变化不看水平</b>',
+         '变化 ±几千亿/月', '持续为负 = 还在抽水；转正 = 拐点前兆',
+         now(m.get('netliq') * 1e12 if m.get('netliq') is not None else None,
+             '%.2f 万亿（4 周 %+.0f 亿）' % ((m.get('netliq') or 0) * 1e12,
+                                          (m.get('netliq_4w') or 0) * 1e4))),
     ]
     trs = ''.join('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
                   % (a, b, c, d, e) for a, b, c, d, e in rows)
@@ -1508,7 +1545,7 @@ def help_block(m, cfg):
 <p class="q">他的原始逻辑：钱紧（SRF 飙升/利差走阔）→ 联储先硬（不敢救）→ 股市跌到逼宫 → 联储认怂
 （停止加息 + 恢复买债）→ 黄金先涨、币跟上、股票最后。本页把每一格都做成了可核对的数字。</p>
 
-<h3>六个数字，各看什么</h3>
+<h3>七个数字，各看什么</h3>
 <table>
 <tr><th>指标</th><th>它是什么</th><th>平时</th><th>出问题</th><th>当前</th></tr>
 %s
@@ -1522,7 +1559,7 @@ def help_block(m, cfg):
 <p><span class="badge b-ylw" style="margin-left:0">黄 · 挤压/逼宫</span>
 出事了：窗口被挤爆、借钱利息反常、或者纳指跌破逼宫线，三种里任何一种，但美联储还没动手。
 <b>这个阶段最要盯</b>，因为下一步就是它认怂买债。</p>
-<p><span class="badge b-red" style="margin-left:0">红 · RMP 已启动</span>
+<p><span class="badge b-red" style="margin-left:0">红 · RMP 计划已公布</span>
 两个来源任一成立就亮红：①<b>纽约联储官方公告的 RMP 计划 &gt; 0</b>（最硬，公告即确认，
 但购买要到下个操作周期才执行）；②短债<b>周增过线</b>（结果口径，含再投资，所以叫「疑似」）。
 <b>按海耶斯原文，「救市」至少包含两件事：不再加息 + 恢复买债</b>——红灯只覆盖第二件，第一件要看 FOMC。
@@ -1609,7 +1646,11 @@ def limits_block():
 <dd>区域银行压力最真实的指标是存款流失、贴现窗口用量和债券浮亏，本页只能用 KRE 股价近似；
 雅虎对高频请求会返回 429，所以 KRE 带 2 小时缓存、失败沿用旧图。它只做确认，不参与判灯。</dd>
 
-<dt>6. 只回答「条件是否成立」，不预测价格</dt>
+<dt>6. 净流动性是周频，且是近似值</dt>
+<dd>WALCL/TGA 为周频（周三），ON RRP 为日频（取最近一个可用日），三者时点不完全对齐；
+且它不等于「可投资的美元现金总量」——私人信用创造、跨境融资、银行资金分配都不在里。</dd>
+
+<dt>7. 只回答「条件是否成立」，不预测价格</dt>
 <dd>红灯有两种来源：官方公告的 RMP 计划（确认将于下期执行）、或短债周增过线（含再投资）。
 两者都不等于价格立刻上涨（本页回测：公告/买债后 60 日金和币中位收益为负）；绿灯也不代表安全。
 所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>
@@ -1632,6 +1673,15 @@ IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官�
 + 1 条背离信号 + 3 条提醒（FOMC 临近、红灯后金先动复核、单笔 ≥100 亿大额购买）+ 1 条背景规则（缓冲），每 2 小时跑一次，只在状态灯变化或
 新规则出现时通知。数据层做过对账：按日汇总 SRF 操作金额，2026-12-01 得 34.010 十亿美元
 （340.1 亿）、近 12 个月峰值 2025-12-31 得 74.600 十亿美元（746.0 亿），与公开图表逐位一致。</p>
+<p><b>净流动性：</b>Net Liquidity = 美联储总资产（WALCL，FRED 周频）− TGA（WTREGEN）− ON RRP（RRPONTSYD）。
+它扣掉财政部账户和逆回购吸收的资金，更接近「系统里真正能用的钱」。本页同时给出 4 周 / 13 周变化——
+<b>看变化速度比看绝对水平重要</b>（这是 2026-12-14 外部审阅报告的建议，已采纳）。</p>
+<p><b>外部审阅采纳情况（2026-12-14）：</b>已修：①回测多资产统一到美国交易日历（此前 BTC 的「60 日」是 60 自然日）；
+②触发事件加 20 交易日冷却期，避免连续触发重复计数；③增加「同期无条件基准」对照；④RMP 拆成
+「计划已公布 / 实际已执行 / SOMA 净变化 / 准备金变化」四个状态；⑤美东日期改用 America/New_York（含夏令时）；
+⑥美元指数明确标注为 DTWEXBGS（非 ICE DXY）；⑦背离改名为「相对强弱背离」并标出金/币谁领先；
+⑧准备金 3.0 万亿标注为观察带、非稀缺判定。待办（需要新数据源，暂未做）：纽约联储 RDE、NFCI/ANFCI、
+交叉货币基差、准备金占银行资产比例。</p>
 <p><b>出处：</b>Arthur Hayes，2026-12-02：
 <a href="https://x.com/CryptoHayes/status/2127976397448917478">x.com/CryptoHayes/status/2127976397448917478</a>
 （原文：SRF 用量飙升 → 上次之后联储用 RMP 撒钱 → 盯 12 月中旬是否恢复买短债 → 那可能是市场底 →

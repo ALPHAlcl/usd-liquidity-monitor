@@ -67,6 +67,20 @@ XNOTIFY = (os.environ.get('LIQ_XNOTIFY')
 
 NYFED = 'https://markets.newyorkfed.org'
 FRED = 'https://fred.stlouisfed.org/graph/fredgraph.csv'
+try:
+    from zoneinfo import ZoneInfo
+    ET = ZoneInfo('America/New_York')
+except Exception:                     # 极老的 Python/pytz 缺失时退回固定 UTC-5
+    ET = None
+
+
+def et_today():
+    """美国东部「今天」：有 zoneinfo 用 America/New_York（自动处理夏令时），否则退回 UTC-5"""
+    if ET is not None:
+        return datetime.now(ET).date().isoformat()
+    return (datetime.now(timezone.utc) - timedelta(hours=5)).date().isoformat()
+
+
 UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36')
 # FRED 对浏览器 UA 的 urllib 请求会挂住不返回（实测），用 curl 的 UA 立刻正常。
@@ -273,7 +287,7 @@ def fetch_fred(series_id, start=None):
     raw = http_get(url, ua=UA_FRED).decode('utf-8', 'replace')
     # FRED 有些日频序列会带「未来日期」的占位行（如 IORB 给到本周晚些时候），必须丢掉：
     # 否则 series 里会多出还没发生的日期，数据日/表格都会被污染
-    today_et = (datetime.now(timezone.utc) - timedelta(hours=5)).date().isoformat()
+    today_et = et_today()
     out = {}
     for line in raw.splitlines()[1:]:
         parts = line.split(',')
@@ -925,7 +939,7 @@ def prune(series, keep_days=1500):
     """丢掉过老的记录，避免文件无限长（默认留 4 年）。"""
     cut = (datetime.now(TZ).date() - timedelta(days=keep_days)).isoformat()
     # 序列日期按美东交易日，清理「未来」也要用美东今天（否则北京周六会把周五的行当未来）
-    today = (datetime.now(timezone.utc) - timedelta(hours=5)).date().isoformat()
+    today = et_today()
     for key in ('daily', 'weekly'):
         d = series.get(key) or {}
         for day in [x for x in d if x < cut or x > today]:   # 未来日期是脏数据，清掉
@@ -1022,6 +1036,31 @@ def evaluate(series, cfg):
                                   and (daily[today].get('srf_ops') or 0) < 2)
     metrics['srf_stale'] = srf_stale
     metrics['srf_age'] = srf_age
+    # 净流动性（Net Liquidity = Fed Assets − TGA − ON RRP）：审计报告建议的「变化速度」视角
+    _fa = series.get('fed_assets') or {}
+    _rrp_daily = [(d, daily[d]['rrp']) for d in sorted(daily) if daily[d].get('rrp') is not None]
+    _nl = {}
+    for d in sorted(weekly):
+        fa = _fa.get(d)
+        if fa is None:
+            prev = [x for x in _fa if x <= d]
+            fa = _fa[max(prev)] if prev else None
+        tga = weekly[d].get('tga')
+        if fa is None or tga is None:
+            continue
+        rp = [v for dd, v in _rrp_daily if dd <= d]
+        rrp = rp[-1] if rp else 0.0
+        _nl[d] = (fa - tga - rrp) / 1e12          # 万亿美元
+    if _nl:
+        _ks = sorted(_nl)
+        metrics['netliq'] = _nl[_ks[-1]]
+        metrics['netliq_date'] = _ks[-1]
+        for w, key in ((4, 'netliq_4w'), (13, 'netliq_13w'), (26, 'netliq_26w')):
+            if len(_ks) > w:
+                metrics[key] = _nl[_ks[-1]] - _nl[_ks[-1 - w]]
+            else:
+                metrics[key] = None
+
     metrics['statement'] = series.get('statement') or {}
     metrics['sep'] = series.get('sep') or {}
 
@@ -1262,9 +1301,12 @@ def evaluate(series, cfg):
     if best is not None and n20 is not None and best >= cfg['diverge_gold_pct'] \
             and n20 <= cfg['diverge_ndx_pct']:
         rules.append({'id': 'DIVERGENCE', 'level': 'signal',
-                      'text': '背离：%s 20 日 %+.1f%%，纳指 20 日 %+.1f%% —— '
-                              '海耶斯的买入信号（金/币涨而纳指跌时开始小仓买币，背离越强下注越大）'
-                              % (who, best, n20),
+                      'text': '相对强弱背离（%s领先）：金 20 日 %s、币 %s、纳指 %s —— '
+                              '海耶斯的买入信号（金/币涨而纳指跌时小仓买币，背离越强下注越大）'
+                              % (who,
+                                 '%+.1f%%' % g20 if g20 is not None else '—',
+                                 '%+.1f%%' % b20 if b20 is not None else '—',
+                                 '%+.1f%%' % n20),
                       'value': best - n20})
     fd = metrics.get('fomc_days')
     if fd is not None and 0 <= fd <= 3:
@@ -1311,7 +1353,7 @@ def value_at_weekly(weekly, wkeys, field):
 
 def light_text(light):
     return {'green': '无压力', 'yellow': '挤压/逼宫中 · 等联储转向',
-            'red': 'RMP 已启动（官方公告或短债周增过线）', 'grey': '数据不足'}.get(light, light or '—')
+            'red': 'RMP 计划已公布（公告 > 0 或短债周增过线）', 'grey': '数据不足'}.get(light, light or '—')
 
 
 # ---------------------------------------------------------------- 通知
@@ -1520,6 +1562,7 @@ def collect(series, cfg, backfill=False):
         ('dxy', lambda: fetch_fred('DTWEXBGS', since)),
         ('ndx', lambda: fetch_fred('NASDAQ100', since)),
         ('kre', fetch_kre),
+        ('walcl', lambda: fetch_fred('WALCL')),
         ('sep', fetch_sep),
         ('statement', fetch_statement),
         ('news', fetch_news),
@@ -1564,6 +1607,8 @@ def collect(series, cfg, backfill=False):
     if hv.get('items'):
         series['hayes'] = hv['items']
         series['hayes_updated'] = hv.get('updated') or ''
+    if results.get('walcl'):
+        series['fed_assets'] = {d: float(v) * 1e6 for d, v in results['walcl'].items()}
     for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched'):
         v = results.get(k)
         if v:

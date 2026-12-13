@@ -261,7 +261,7 @@ class TestRender(unittest.TestCase):
         result['metrics']['errors'] = []
         html = liqpage.render(make_series(), {}, CFG, result)
         for kw in ('看不懂？三分钟看完', '怎么用', '数据源健康', '海耶斯的剧本',
-                   '六个数字，各看什么', 'liq-config.json', '已知局限',
+                   '七个数字，各看什么', 'liq-config.json', '已知局限',
                    'SOFR 比 SRF 晚一个交易日', '相对强弱', '证不了因果'):
             self.assertIn(kw, html)
 
@@ -655,12 +655,31 @@ class TestBacktestHelpers(unittest.TestCase):
         self.asset = {'2026-01-01': 100.0, '2026-01-02': 110.0,
                       '2026-01-03': 121.0, '2026-01-04': 99.0}
 
+    def _cal(self):
+        return sorted(self.asset)
+
     def test_fwd_return(self):
-        self.assertAlmostEqual(self.B.fwd(self.asset, '2026-01-01', 1), 10.0)
-        self.assertAlmostEqual(self.B.fwd(self.asset, '2026-01-01', 2), 21.0)
+        # 共同交易日历 = 该资产自己的日期序列
+        self.assertAlmostEqual(self.B.fwd(self.asset, '2026-01-01', 1, self._cal()), 10.0)
+        self.assertAlmostEqual(self.B.fwd(self.asset, '2026-01-01', 2, self._cal()), 21.0)
 
     def test_fwd_out_of_range(self):
-        self.assertIsNone(self.B.fwd(self.asset, '2026-01-03', 5))
+        self.assertIsNone(self.B.fwd(self.asset, '2026-01-03', 5, self._cal()))
+
+    def test_fwd_uses_calendar_not_own_series(self):
+        # BTC 7×24：用共享的美国交易日历取点，而不是按自己的 K 线条数
+        btc = {f'2026-01-{d:02d}': 100.0 + d for d in range(1, 20)}
+        cal = ['2026-01-01', '2026-01-05', '2026-01-06']   # 只有 3 个交易日
+        # 第 2 个交易日后 = 01-06：取值 106 / 100
+        # 基准取 01-01 的 101，终点取 01-06 的 106 → +4.95%
+        self.assertAlmostEqual(self.B.fwd(btc, '2026-01-01', 2, cal), 4.95, places=2)
+
+    def test_build_calendar_and_baseline(self):
+        cal = self.B.build_calendar(self.asset)
+        self.assertEqual(cal, sorted(self.asset))
+        c, med, mean, pos = self.B.baseline(self.asset, cal, 1)
+        self.assertGreater(c, 0)
+        self.assertIsNotNone(med)
 
     def test_nearest(self):
         self.assertEqual(self.B.nearest(self.asset, '2026-01-02'), 110.0)
