@@ -182,6 +182,65 @@ def syi(v):
     return '%+.0f 亿' % (v / 1e8)
 
 
+
+def rmp_stacked(periods, W=900, HH=210, small=False):
+    """RMP 计划堆叠柱：下段=再投资（到期续买），上段=新增 RMP（真正的增量）。
+    0 的周期标一个灰色「0」，方便看出暂停期。"""
+    if not periods:
+        return '<div class="empty">暂无 RMP 计划数据</div>'
+    rows = list(reversed(periods))[-10:]        # 时间正序，最多 10 期
+    n = len(rows)
+    pad_l, pad_t = 58, (26 if small else 30)
+    pad_b = 34 if small else 42
+    maxv = max([r['reinvest'] + r['rmp'] for r in rows] + [10])
+    # 取整刻度：10/20/40/60 这种整数上限
+    step = 10 if maxv <= 20 else (20 if maxv <= 60 else 50)
+    top = step * (int(maxv / step) + 1)
+    plot_h = HH - pad_t - pad_b
+    bw = (W - pad_l - 14) / n
+
+    def Y(v):
+        return HH - pad_b - (v / top) * plot_h
+
+    out = []
+    for k in range(4):
+        v = top * k / 3
+        y = Y(v)
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".55"/>'
+                   % (pad_l, y, W - 8, y))
+        out.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="9" text-anchor="end">%.0f 亿</text>'
+                   % (pad_l - 6, y + 3, v * 10))
+    cur_i = n - 1
+    for i, r in enumerate(rows):
+        x = pad_l + i * bw + bw * 0.2
+        w = bw * 0.6
+        rein, rmp = r['reinvest'], r['rmp']
+        if rein:
+            y0 = Y(rein)
+            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="#2d6a9f"/>'
+                       % (x, y0, w, max(Y(0) - y0, 1)))
+        if rmp:
+            y0 = Y(rein + rmp)
+            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="#d29922"/>'
+                       % (x, y0, w, max(Y(rein) - y0, 1)))
+            out.append('<text x="%.1f" y="%.1f" fill="#d29922" font-size="9" text-anchor="middle">%.0f</text>'
+                       % (x + w / 2, y0 - 3, rmp * 10))
+        else:
+            out.append('<text x="%.1f" y="%.1f" fill="#6e7681" font-size="9" text-anchor="middle">0</text>'
+                       % (x + w / 2, Y(rein) - 3))
+        lbl = r['start'][5:]
+        out.append('<text x="%.1f" y="%d" fill="%s" font-size="%d" text-anchor="middle">%s</text>'
+                   % (x + w / 2, HH - pad_b + 14, '#e6edf3' if i == cur_i else '#8b949e',
+                      9 if small else 10, lbl))
+    # 图例（一行，三块，按宽度排）
+    out.append('<rect x="%d" y="%d" width="8" height="8" fill="#2d6a9f"/>' % (pad_l, 4))
+    out.append('<text x="%d" y="12" fill="#8b949e" font-size="9">再投资</text>' % (pad_l + 12))
+    out.append('<rect x="%d" y="%d" width="8" height="8" fill="#d29922"/>' % (pad_l + 62, 4))
+    out.append('<text x="%d" y="12" fill="#8b949e" font-size="9">新增 RMP</text>' % (pad_l + 74))
+    out.append('<text x="%d" y="12" fill="#6e7681" font-size="9">灰 0 = 该期暂停</text>' % (pad_l + 140))
+    return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(out))
+
+
 def chart(rows, threshold, unit_fmt=None, annotate_last=False):
     """柱状图：左轴刻度 + 网格 + 阈值虚线 + 首尾日期"""
     if not rows:
@@ -524,8 +583,7 @@ def render(series, state, cfg, result):
     rmp_rows = [(o['date'], o['amt']) for o in ws if o.get('amt')]
     rmp_chart = chart(rmp_rows[-40:], 10e9, annotate_last=True)
     plans = ((series.get('rmp_sched') or {}).get('periods') or [])[:13]
-    plan_rows = [(p['start'], p['rmp'] * 1e9) for p in reversed(plans)]   # 时间正序
-    rmp_plan_chart = chart(plan_rows, 0.1, annotate_last=True) if plan_rows else '<div class="empty">暂无</div>'
+    rmp_plan_chart = rmp_stacked(plans)
 
     # 图表：利差折线 / 资产归一化 / 状态带 / 周度双线与短债柱
     spread_pts = []
@@ -680,8 +738,8 @@ def render(series, state, cfg, result):
             asset_chart,
             '<h2>二、资金面图</h2>',
             '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
-            '<h3 class="cap">RMP 官方计划 · 每个操作周期的「新增 RMP 购买」'
-            '（橙柱=本期 100 亿重启；灰/蓝=0 表示暂停期；和再投资分开算）</h3>', rmp_plan_chart,
+            '<h3 class="cap">RMP 官方计划 · 每个操作周期（蓝=再投资/到期续买，橙=新增 RMP；'
+            '灰横线=该期 RMP 为 0；最右为 12/14 起的新周期）</h3>', rmp_plan_chart,
             '<h3 class="cap">已执行短债购买（结果口径，含到期再投资；蓝柱=日常滚动，'
             '橙柱=单笔 ≥100 亿）</h3>', rmp_chart,
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
@@ -1082,6 +1140,9 @@ def hayes_window(series, m, cfg):
                        H.escape(str(prev.get('start') or '—')), H.escape(str(prev.get('end') or '—')),
                        (prev.get('rmp') or 0) * 10,
                        ' → 8 月以来首次重启' if (prev.get('rmp') == 0 and per.get('rmp') > 0) else ''))
+        # 海耶斯窗口里直接放一张小图：再投资 vs 新增 RMP（这个周期与历史对比）
+        rmp_html += rmp_stacked(((series.get('rmp_sched') or {}).get('periods') or []),
+                                W=760, HH=170, small=True)
     if tsy7 is not None:
         rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
                      '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
