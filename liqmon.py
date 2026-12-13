@@ -2066,7 +2066,9 @@ def main(argv):
         mm = result['metrics']
         date_of = {'SRF_STRESS': mm.get('srf_max_date'),
                    'SPREAD_STRESS': mm.get('spread_date'),
-                   'FOMC_WATCH': datetime.now(TZ).strftime('%Y-%m-%d')}
+                   'FOMC_WATCH': datetime.now(TZ).strftime('%Y-%m-%d'),
+                   # 他本人动作按推文日期记，不按 SRF 数据日（否则会显示早几天的日期）
+                   'HAYES_BUY': ((mm.get('hayes_signal') or {}).get('iso') or '')[:10]}
         for r in new_rules:
             fired['%s:%s' % (date_of.get(r['id']) or result['data_date'], r['id'])] = stamp
         cut = (datetime.now(TZ).date() - timedelta(days=90)).isoformat()
