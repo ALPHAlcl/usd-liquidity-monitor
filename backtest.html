@@ -109,7 +109,7 @@ border:1px solid #1f3b5c;border-radius:10px;padding:16px 20px;margin-top:18px;fo
 }
 </style></head><body><div class="wrap">
 <h1>规则回测：SRF→RMP 剧本在历史上管用吗？</h1>
-<div class="sub">事件区间 2022-01-12 ~ 2026-12-01 · SRF 数据自 2021-12（5 年） · 生成于 2026-12-14 04:49</div>
+<div class="sub">事件区间 2022-01-12 ~ 2026-12-01 · SRF 数据自 2021-12（5 年） · 生成于 2026-12-14 04:45</div>
 
 <h2>结论（先说答案，数字由本次回测实时生成）</h2>
 <div class="help">
@@ -150,7 +150,7 @@ SOFR（当天收盘时还没发布，防前视偏差）。DIVERGENCE 来自《�
 </div>
 
 <div class="foot">
-<b>可复现信息</b>：口径版本 <code>bt-2026.12.14.1</code> · 代码 commit <code>1c83208</code> · 数据区间 2021-12-01 ~ 2026-12-11 · 阈值指纹 <code>010dcafe</code> · 生成于 2026-12-14 04:49（北京）<br>方法（可对照代码）：统一美国交易日历（build_calendar / fwd / trail）· 未来收益 20/60 个交易日 · 事件级冷却 20 个交易日（last_fire）· 无条件基准每 5 个交易日采样（baseline）<br>
+<b>可复现信息</b>：口径版本 <code>bt-2026.12.14.1</code> · 代码 commit <code>unknown</code> · 数据区间 2021-12-01 ~ 2026-12-11 · 阈值指纹 <code>010dcafe</code> · 生成于 2026-12-14 04:45（北京）<br>方法（可对照代码）：统一美国交易日历（build_calendar / fwd / trail）· 未来收益 20/60 个交易日 · 事件级冷却 20 个交易日（last_fire）· 无条件基准每 5 个交易日采样（baseline）<br>
 数据：纽约联储 Markets API（SRF 操作结果、SOFR）、FRED（IORB、SOMA 持仓）、
 Binance（BTC、PAXG 代理黄金）、Yahoo（黄金 GC=F，失败时退 PAXG）。全部免 key。<br>
 重跑：<code>python3 ~/.xwatch/liq/liqbacktest.py</code>
