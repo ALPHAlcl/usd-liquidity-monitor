@@ -538,7 +538,7 @@ def render(series, state, cfg, result):
         '<div class="n">周增 ≥ %s 视为 RMP 启动</div></div>'
         '<div class="card"><div class="k">准备金</div><div class="v %s">%s</div>'
         '<div class="n">RRP 余额 %s</div></div>'
-        '<div class="card"><div class="k">净流动性（Fed−TGA−RRP）</div><div class="v">%s</div>'
+        '<div class="card"><div class="k">净流动性代理 NL（Fed−TGA−RRP）</div><div class="v">%s</div>'
         '<div class="n">4 周 %s · 13 周 %s · 数据日 %s</div></div>'
         '<div class="card"><div class="k">金融条件 NFCI / ANFCI</div><div class="v">%s</div>'
         '<div class="n">4 周变化 %s · 数据日 %s　<span style="color:#8b949e">&lt;0 = 比历史平均松</span></div></div>'
@@ -796,8 +796,12 @@ def render(series, state, cfg, result):
     _age = m.get('srf_age')
     if _age is not None and _age >= 2:
         lag_txt = '（SRF 距今天 %d 天%s）' % (_age, '，周末无操作属正常' if _age <= 3 else '')
-    head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送 %s</div>'
-             % (H.escape(str(result.get('data_date') or '—')), now, lag_txt)) + stale
+    _key_dates = [m.get('srf_latest'), m.get('spread_date'),
+                  (max(wkeys) if wkeys else None)]
+    _oldest = min([x for x in _key_dates if x], default=None)
+    head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送 %s%s</div>'
+             % (H.escape(str(result.get('data_date') or '—')), now, lag_txt,
+                ('　·　关键数据最旧到 <b>%s</b>' % H.escape(_oldest)) if _oldest else '')) + stale
     head += ('<div class="howto" style="margin:10px 0 0">新手阅读顺序：'
              '<b>结论</b>（一句话现状）→ <b>海耶斯窗口</b>（他要等的 5 个条件）→ '
              '<b>二、资金面图</b>（每张图下面都有「怎么读」小字）→ '
@@ -1168,7 +1172,8 @@ def fomc_top(series, m, cfg, light=None):
         real_prev = None
         if g('rate', 1, 'prev') is not None and g('core_pce', 1, 'prev') is not None:
             real_prev = g('rate', 1, 'prev') - g('core_pce', 1, 'prev')
-        steps.append('实际利率（2027 名义 %.1f%% − 核心 PCE %.1f%%）≈ <b>%.1f%%</b>%s → 限制性偏强，'
+        steps.append('政策利率预测 − 核心 PCE 预测 差值（粗略代理，非精确实际利率）：'
+                     '2027 名义 %.1f%% − 核心 PCE %.1f%% ≈ <b>%.1f%%</b>%s → 限制性偏强，'
                      '对黄金和风险资产是逆风，也是 Hayes 说的「必须先苦」。'
                      % (r27, cp27, real,
                         ('，比上次的 %.1f%% 还高' % real_prev) if real_prev is not None and real > real_prev else ''))
@@ -1446,8 +1451,9 @@ def summary_block(result, cfg):
                 '按海耶斯 12-02《黄仁勋福音》，他现在会开始小仓买币，背离越强下注越大。'
                 '</div>' % H.escape(div[0]['text']))
     if m.get('buffer_thin'):
-        ctx = ('<p class="src">背景：准备金 %s、RRP %s——缓冲已经耗尽；'
-               '资金事件一旦出现，联储没有别的工具可用。</p>'
+        ctx = ('<p class="src">背景：准备金 %s、RRP %s——<b>常规缓冲已耗尽</b>。'
+               '注意：这不等于联储没工具——SRF、贴现窗口、RMP 都还在；'
+               '只是动用它们意味着政策取向发生变化，所以是「信号」而不是「无计可施」。</p>'
                % (wan(m.get('reserves')), yi(m.get('rrp'))))
     return """
 <div class="summary">
@@ -1545,12 +1551,13 @@ def help_block(m, cfg):
          '纽约联储公布的「这个月打算额外买多少短债」——比成交数据早，是放水最硬的先声',
          '0（暂停）', '&gt; 0 = 官宣在买了',
          now((per.get('rmp') or 0) * 1e9 if rmp_on else None, '%.0f 亿' % ((per.get('rmp') or 0) * 10))),
-        ('净流动性（Fed−TGA−RRP）',
-         '美联储总资产扣掉财政部账户和逆回购之后，系统里真正能用的钱；<b>看变化不看水平</b>',
+        ('净流动性代理（NL = Fed−TGA−RRP）',
+         '美联储总资产扣掉财政部账户和逆回购之后，系统里「相对可用」的钱；'
+         '<b>是代理指标、不是现金总量</b>，看变化不看水平',
          '变化 ±几千亿/月', '持续为负 = 还在抽水；转正 = 拐点前兆',
-         now(m.get('netliq') * 1e12 if m.get('netliq') is not None else None,
-             '%.2f 万亿（4 周 %+.0f 亿）' % ((m.get('netliq') or 0) * 1e12,
-                                          (m.get('netliq_4w') or 0) * 1e4))),
+         ('现在：<b>%.2f 万亿</b>（4 周 %+.0f 亿 / 13 周 %+.0f 亿）'
+          % (m.get('netliq') or 0, (m.get('netliq_4w') or 0) * 1e4,
+             (m.get('netliq_13w') or 0) * 1e4)) if m.get('netliq') is not None else '现在：<b>—</b>'),
     ]
     trs = ''.join('<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
                   % (a, b, c, d, e) for a, b, c, d, e in rows)
@@ -1717,7 +1724,12 @@ def limits_block():
 <dd>RDE 由纽约联储每月发布（xlsx），本页缓存 7 天；NFCI/ANFCI 每周更新、通常滞后一周。
 两者都是「确认层」：用来判断准备金是否真的开始稀缺、金融条件是否真的转松，不参与当天的灯。</dd>
 
-<dt>8. 只回答「条件是否成立」，不预测价格</dt>
+<dt>8. 没有真正的样本外验证</dt>
+<dd>阈值和规则都是在同一段历史（2021-12 至今）里挑的；回测的「无条件基准」每 5 个交易日取样、
+60 日窗口之间也会重叠，样本不完全独立。所以回测只能说明「历史上触发过、之后发生了什么」，
+不能证明预测能力。真正的样本外验证（预先固定规则、用未参与调参的区间）尚未做。</dd>
+
+<dt>9. 只回答「条件是否成立」，不预测价格</dt>
 <dd>红灯有两种来源：官方公告的 RMP 计划（确认将于下期执行）、或短债周增过线（含再投资）。
 两者都不等于价格立刻上涨（本页回测：公告/买债后 60 日金和币中位收益为负）；绿灯也不代表安全。
 所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>
@@ -1749,7 +1761,13 @@ IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官�
 ⑥美元指数明确标注为 DTWEXBGS（非 ICE DXY）；⑦背离改名为「相对强弱背离」并标出金/币谁领先；
 ⑧准备金 3.0 万亿标注为观察带、非稀缺判定；⑨<b>已接入 NFCI/ANFCI（FRED 周频）</b>
 和<b>纽约联储 RDE（官方 xlsx，月更）</b>，RDE 区间不含 0 时会单独报警。
-待办：交叉货币基差（EUR/JPY）、准备金占银行资产比例、信贷利差。</p>
+待办：交叉货币基差（EUR/JPY）、准备金占银行资产比例、信贷利差、真正的样本外验证。</p>
+<p><b>第二轮审阅采纳情况（2026-12-14）：</b>已修：①<b>历史信号窗口统一</b>——trail() 也改用美国交易日历，
+背离触发日与未来收益彻底可比；②<b>净流动性单位</b>——科普表里曾把「万亿」再乘 1e12 显示成 5.9 万亿×10¹²，
+已改为 5.88 万亿 / +310 亿口径，并统一改称「净流动性代理 NL」；③删除「联储没有别的工具可用」的旧文案，
+改为「常规缓冲耗尽 ≠ 没工具，SRF/贴现窗口/RMP 都还在」；④<b>背离拆三行</b>（金领先 / 币领先 / 同时），
+回测页分别给出样本与后续表现；⑤点阵图里的实际利率改称「政策利率预测 − 核心 PCE 预测 差值（粗略代理）」；
+⑥表头增加「关键数据最旧到 X 日」，避免把不同时间截面当同时发生。RDE/NFCI 已于本轮接入（见上）。</p>
 <p><b>出处：</b>Arthur Hayes，2026-12-02：
 <a href="https://x.com/CryptoHayes/status/2127976397448917478">x.com/CryptoHayes/status/2127976397448917478</a>
 （原文：SRF 用量飙升 → 上次之后联储用 RMP 撒钱 → 盯 12 月中旬是否恢复买短债 → 那可能是市场底 →

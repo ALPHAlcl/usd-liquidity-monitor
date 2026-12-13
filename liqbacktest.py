@@ -135,19 +135,22 @@ def nearest(series, day, back=10):
     return series[keys[-1]]
 
 
-def trail(asset, day, n):
-    """day 之前 n 个交易日的累计收益 %（用于当天的背离判断）"""
-    keys = sorted(asset)
-    if day not in keys:
-        cand = [k for k in keys if k <= day]
-        if not cand:
-            return None
-        day = cand[-1]
-    i = keys.index(day)
+def trail(asset, day, n, cal):
+    """day 之前 n 个「美国交易日」的累计收益 %（与 fwd 同一套日历）
+
+    第二轮审计 #1：此前 trail() 仍按各资产自己的日期条数取点，BTC 的「20 日」= 20 自然日、
+    纳指 = 20 交易日，导致背离信号触发日不可比。现在统一。
+    """
+    if not asset or not cal:
+        return None
+    i = bisect.bisect_left(cal, day)
     if i - n < 0:
         return None
-    a, b = asset[keys[i - n]], asset[keys[i]]
-    return (b / a - 1) * 100 if a else None
+    bd, bv = asof(asset, cal[i - n])
+    ed, ev = asof(asset, cal[i])
+    if bv is None or ev is None or bd == ed:
+        return None
+    return (ev / bv - 1) * 100 if bv else None
 
 
 def build_calendar(*series):
@@ -271,17 +274,21 @@ def main(argv):
             cur.add('SPREAD_STRESS')
         if wow is not None and wow >= cfg['bills_purchase_wow']:
             cur.add('BILLS_PURCHASE')
-        g20 = trail(gold, d, 20) if gold else None
-        b20 = trail(btc, d, 20) if btc else None
-        n20 = trail(ndx, d, 20) if ndx else None
+        g20 = trail(gold, d, 20, cal) if gold else None
+        b20 = trail(btc, d, 20, cal) if btc else None
+        n20 = trail(ndx, d, 20, cal) if ndx else None
         best = None
         if g20 is not None and (b20 is None or g20 >= b20):
             best = g20
         elif b20 is not None:
             best = b20
+        who = None
         if (best is not None and n20 is not None
                 and best >= cfg['diverge_gold_pct'] and n20 <= cfg['diverge_ndx_pct']):
             cur.add('DIVERGENCE')
+            g_ok = g20 is not None and g20 >= cfg['diverge_gold_pct']
+            b_ok = b20 is not None and b20 >= cfg['diverge_gold_pct']
+            who = 'both' if (g_ok and b_ok) else ('gold' if g_ok else 'btc')
         gap20 = (best - n20) if (best is not None and n20 is not None) else None
 
         # 事件冷却：同一规则 20 个交易日内只记一次（审计建议：合并连续触发为独立事件）
@@ -293,7 +300,7 @@ def main(argv):
                 continue
             last_fire[rid] = ci
             events.append({'date': d, 'rule': rid, 'peak': peak, 'spread': spread, 'wow': wow,
-                           'gap': gap20,
+                           'gap': gap20, 'who': who,
                            'gold': {n: fwd(gold, d, n, cal) for n in HORIZONS} if gold else {},
                            'btc': {n: fwd(btc, d, n, cal) for n in HORIZONS}})
         active_prev = cur
@@ -315,6 +322,17 @@ def main(argv):
         stats[rid] = row
 
     ev_div = [e for e in events if e['rule'] == 'DIVERGENCE']
+    for rid, sub in (('DIVERGENCE_GOLD', [e for e in ev_div if e.get('who') == 'gold']),
+                     ('DIVERGENCE_BTC', [e for e in ev_div if e.get('who') == 'btc']),
+                     ('DIVERGENCE_BOTH', [e for e in ev_div if e.get('who') == 'both'])):
+        row = {'n': len(sub)}
+        for asset in ('gold', 'btc'):
+            for n in HORIZONS:
+                vals = [e[asset][n] for e in sub if e.get(asset) and e[asset].get(n) is not None]
+                row['%s_%d' % (asset, n)] = ((len(vals), statistics.median(vals),
+                                              sum(1 for v in vals if v > 0) / len(vals))
+                                             if vals else (0, None, None))
+        stats[rid] = row
     ev_strong = [e for e in ev_div if (e.get('gap') or 0) >= 8]
     for rid, ev in (('DIVERGENCE_STRONG', ev_strong),):
         row = {'n': len(ev)}
@@ -382,7 +400,10 @@ def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None):
     for rid, label in (('SRF_STRESS', 'SRF 放量'), ('SPREAD_STRESS', '利差走阔'),
                        ('BILLS_PURCHASE', '联储买短债'),
                        ('DIVERGENCE', '背离信号（金涨纳指跌）'),
-                       ('DIVERGENCE_STRONG', '强背离（金−纳指差 ≥ 8pp）')):
+                       ('DIVERGENCE_STRONG', '强背离（金−纳指差 ≥ 8pp）'),
+                       ('DIVERGENCE_GOLD', '· 其中：金领先纳指'),
+                       ('DIVERGENCE_BTC', '· 其中：币领先纳指'),
+                       ('DIVERGENCE_BOTH', '· 其中：金与币同时领先')):
         r = stats[rid]
         if not r['n']:
             continue
@@ -469,7 +490,7 @@ def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None):
 %s</table>
 <div class="note">格子里是「中位数收益（上涨概率，样本数）」；最后一行是<b>同期无条件基准</b>
 （每隔 5 个交易日任选一个起点、持有相同天数的中位收益），用来回答「触发后是不是比随便哪天买更好」。
-样本很小，不要当统计结论看。</div>
+样本很小，不要当统计结论看；基准每 5 个交易日取样，60 日持有期之间仍会重叠，样本不完全独立。</div>
 
 <h2>二、最近 %d 次触发明细</h2>
 <table><tr><th>日期</th><th>规则</th><th>SRF 5 日峰值</th><th>利差 bp(T-1)</th><th>bills 周增</th>

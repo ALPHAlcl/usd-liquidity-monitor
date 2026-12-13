@@ -1509,6 +1509,11 @@ def evaluate(series, cfg):
         best, who = g20, '金'
     elif b20 is not None:
         best, who = b20, '币'
+    # 第二轮审计建议：区分「金领先 / 币领先 / 两者同时」
+    _gok = g20 is not None and g20 >= cfg['diverge_gold_pct']
+    _bok = b20 is not None and b20 >= cfg['diverge_gold_pct']
+    if _gok and _bok:
+        who = '金与币同时'
     if best is not None and n20 is not None and best >= cfg['diverge_gold_pct'] \
             and n20 <= cfg['diverge_ndx_pct']:
         rules.append({'id': 'DIVERGENCE', 'level': 'signal',
