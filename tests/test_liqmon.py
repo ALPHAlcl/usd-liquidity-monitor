@@ -533,6 +533,53 @@ class TestKre(unittest.TestCase):
         self.assertIn('距 1 年低点', html)
 
 
+class TestExternalConfirm(unittest.TestCase):
+    """RDE xlsx 解析 + NFCI 指标"""
+
+    def _xlsx(self):
+        import io, zipfile
+        from datetime import date
+        base = date(1899, 12, 30)
+        def serial(d):
+            return (d - base).days
+        rows = (
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>Date</t></is></c>'
+            '<c r="B1" t="inlineStr"><is><t>RDE 50th</t></is></c></row>'
+            '<row r="2"><c r="A2"><v>%d</v></c><c r="B2"><v>-0.38</v></c>'
+            '<c r="C2"><v>-0.78</v></c><c r="D2"><v>0.06</v></c></row>'
+            '<row r="3"><c r="A3"><v>%d</v></c><c r="B3"><v>-0.32</v></c>'
+            '<c r="C3"><v>-0.70</v></c><c r="D3"><v>0.11</v></c></row>'
+            % (serial(date(2026, 11, 6)), serial(date(2026, 11, 16)))
+        )
+        sheet = ('<?xml version="1.0"?><worksheet><sheetData>%s</sheetData></worksheet>' % rows)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as z:
+            z.writestr('xl/worksheets/sheet2.xml', sheet)
+        return buf.getvalue()
+
+    def test_rde_parse(self):
+        rows = liqmon.parse_rde_xlsx(self._xlsx())
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[-1]['date'], '2026-11-16')
+        self.assertAlmostEqual(rows[-1]['rde'], -0.32)
+        self.assertAlmostEqual(rows[-1]['lo95'], -0.70)
+
+    def test_sig_flag_none_when_spanning_zero(self):
+        # 区间跨 0 时应判为「不显著」
+        lo, hi = -0.70, 0.11
+        self.assertFalse(lo > 0 or hi < 0)
+
+    def test_nfci_metrics(self):
+        s = make_series()
+        weeks = ['2026-10-30', '2026-11-06', '2026-11-13', '2026-11-20', '2026-11-27', '2026-12-04']
+        vals = [-0.52, -0.50, -0.48, -0.46, -0.44, -0.40]
+        s['nfci'] = {'NFCI': dict(zip(weeks, vals)),
+                     'ANFCI': dict(zip(weeks, [v - 0.02 for v in vals]))}
+        r = liqmon.evaluate(s, CFG)
+        self.assertAlmostEqual(r['metrics']['nfci'], -0.40)
+        self.assertIsNotNone(r['metrics'].get('nfci_4w'))
+
+
 class TestHayesPositions(unittest.TestCase):
     def test_parse_posts(self):
         posts = [

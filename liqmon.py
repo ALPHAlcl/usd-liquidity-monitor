@@ -540,6 +540,9 @@ TOKENS_ETH = {'UNI': '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984',
               'ENA': '0x57e114B691Db790C35207b2e685D4A43181e6061'}
 TSY_FILE = os.path.join(DATA, 'liq-tsy.json')
 RMP_SCHED_FILE = os.path.join(DATA, 'liq-rmp-sched.json')
+RDE_URL = ('https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/'
+           'elasticity/download-data')
+RDE_FILE = os.path.join(DATA, 'liq-rde.json')
 RMP_PAGE = ('https://www.newyorkfed.org/markets/domestic-market-operations/'
             'monetary-policy-implementation/treasury-securities/'
             'treasury-securities-operational-details')
@@ -585,6 +588,83 @@ def parse_rmp_schedule(html_text):
         out.append({'start': iso(m.group(1)), 'end': iso(m.group(2)),
                     'reinvest': float(m.group(3)), 'rmp': rmp})
     return out[:14]
+
+
+def _xlsx_rows(data, sheet='xl/worksheets/sheet2.xml'):
+    """纯 stdlib 读 xlsx：返回 [{列字母: 值}]（只处理值/inlineStr/共享字符串）"""
+    import io
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(data))
+    shared = []
+    if 'xl/sharedStrings.xml' in z.namelist():
+        ss = z.read('xl/sharedStrings.xml').decode('utf-8', 'ignore')
+        shared = [re.sub(r'<[^>]+>', '', m).strip()
+                  for m in re.findall(r'<si>(.*?)</si>', ss, re.S)]
+    xml = z.read(sheet).decode('utf-8', 'ignore')
+    rows = []
+    for r in re.findall(r'<row[^>]*>(.*?)</row>', xml, re.S):
+        rec = {}
+        for m in re.finditer(r'<c r="([A-Z]+)\d+"([^>]*)>(.*?)</c>', r, re.S):
+            col, attrs, inner = m.group(1), m.group(2), m.group(3)
+            v = re.search(r'<v>([^<]*)</v>', inner)
+            t = re.search(r'<is><t[^>]*>([^<]*)</t></is>', inner)
+            if t is not None:
+                rec[col] = t.group(1)
+            elif v is not None:
+                val = v.group(1)
+                rec[col] = shared[int(val)] if 't="s"' in attrs and val else val
+        rows.append(rec)
+    return rows
+
+
+def parse_rde_xlsx(data):
+    """解析纽约联储 RDE 的 chart data xlsx → [{date, rde, lo95, hi95, lo68, hi68}]"""
+    rows = _xlsx_rows(data)
+    out = []
+    for rec in rows:
+        d = rec.get('A')
+        try:
+            serial = int(float(d))
+            day = datetime(1899, 12, 30) + timedelta(days=serial)
+        except (TypeError, ValueError):
+            continue
+        def f(col):
+            try:
+                return float(rec.get(col))
+            except (TypeError, ValueError):
+                return None
+        main, lo, hi = f('B'), f('C'), f('D')
+        if main is None or day.year < 2010:
+            continue
+        out.append({'date': day.strftime('%Y-%m-%d'), 'rde': main,
+                    'lo95': lo, 'hi95': hi, 'lo68': f('E'), 'hi68': f('F')})
+    return out
+
+
+def fetch_rde():
+    """纽约联储「准备金需求弹性」RDE：官方 xlsx（月更）。缓存 7 天"""
+    cached = load_json(RDE_FILE, None) or {}
+    if _cache_fresh('rde', 168) and cached.get('latest'):
+        return cached
+    try:
+        raw = http_get(RDE_URL, timeout=40, retries=1,
+                       ua='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
+                          'Chrome/131 Safari/537.36')
+        rows = parse_rde_xlsx(raw)
+        if rows:
+            data = {'latest': rows[-1], 'prev': rows[-2] if len(rows) > 1 else None,
+                    'updated': datetime.now(TZ).strftime('%m-%d %H:%M')}
+            write_json_atomic(RDE_FILE, data)
+            _cache_mark('rde')
+            return data
+    except Exception:
+        pass
+    return cached
+
+
+def fetch_nfci():
+    """芝加哥联储金融条件指数 NFCI / ANFCI（FRED 周频；>0 偏紧、<0 偏松）"""
+    return {'NFCI': fetch_fred('NFCI'), 'ANFCI': fetch_fred('ANFCI')}
 
 
 def fetch_rmp_schedule():
@@ -1156,6 +1236,26 @@ def evaluate(series, cfg):
             else:
                 metrics[key] = None
 
+    # 金融条件（NFCI/ANFCI，周频，负=偏松）与准备金需求弹性（RDE，月更）
+    _nf = series.get('nfci') or {}
+    for _k in ('NFCI', 'ANFCI'):
+        _d = _nf.get(_k) or {}
+        if _d:
+            _ks = sorted(_d)
+            metrics[_k.lower()] = _d[_ks[-1]]
+            metrics[_k.lower() + '_date'] = _ks[-1]
+            metrics[_k.lower() + '_4w'] = (_d[_ks[-1]] - _d[_ks[-5]]) if len(_ks) > 4 else None
+            metrics[_k.lower() + '_13w'] = (_d[_ks[-1]] - _d[_ks[-14]]) if len(_ks) > 13 else None
+    _rde = series.get('rde') or {}
+    if _rde.get('latest'):
+        _l = _rde['latest']
+        metrics['rde'] = _l['rde']
+        metrics['rde_date'] = _l['date']
+        metrics['rde_lo'] = _l.get('lo95')
+        metrics['rde_hi'] = _l.get('hi95')
+        metrics['rde_sig'] = (None if _l.get('lo95') is None or _l.get('hi95') is None
+                              else (_l['lo95'] > 0 or _l['hi95'] < 0))
+
     metrics['statement'] = series.get('statement') or {}
     metrics['sep'] = series.get('sep') or {}
 
@@ -1369,6 +1469,22 @@ def evaluate(series, cfg):
                       'text': '纽约联储单笔短债购买 %.0f 亿，超过日常滚动规模（17–36 亿/笔）'
                               % (_mx / 1e8),
                       'value': _mx})
+
+    # 准备金需求弹性（RDE）：95% 区间不含 0 = 准备金开始对利率有推力 → 从「充裕」转向「充足/稀缺」
+    if metrics.get('rde_sig'):
+        rules.append({'id': 'RDE_TIGHT', 'level': 'warn',
+                      'text': '准备金需求弹性 RDE %+.2f，95%% 区间 [%+.2f, %+.2f] 不含 0 —— '
+                              '准备金可能开始稀缺（这是比 3 万亿固定线更硬的判断）'
+                              % (metrics.get('rde') or 0, metrics.get('rde_lo') or 0,
+                                 metrics.get('rde_hi') or 0),
+                      'value': metrics.get('rde')})
+    _nf4 = metrics.get('nfci_4w')
+    if _nf4 is not None and abs(_nf4) >= 0.10:
+        rules.append({'id': 'NFCI_CHG', 'level': 'info',
+                      'text': '金融条件 NFCI 4 周 %+.2f（%s）—— %s'
+                              % (_nf4, '转紧' if _nf4 > 0 else '转松',
+                                 '融资条件在收紧' if _nf4 > 0 else '融资条件在改善'),
+                      'value': _nf4})
 
     # 区域银行（KRE）：银行股先跌时，说明资金压力已经在股价里定价（不改灯，供确认）
     _k20, _klow = metrics.get('kre_ret20'), metrics.get('kre_low_gap')
@@ -1665,6 +1781,8 @@ def collect(series, cfg, backfill=False):
         ('tsy', fetch_tsy_purchases),
         ('hayes', fetch_hayes_activity),
         ('hayes_pos', fetch_hayes_positions),
+        ('rde', fetch_rde),
+        ('nfci', fetch_nfci),
         ('rmp_sched', fetch_rmp_schedule),
     ]
 
@@ -1705,7 +1823,9 @@ def collect(series, cfg, backfill=False):
         series['hayes_updated'] = hv.get('updated') or ''
     if results.get('walcl'):
         series['fed_assets'] = {d: float(v) * 1e6 for d, v in results['walcl'].items()}
-    for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched', 'hayes_pos'):
+    if results.get('nfci'):
+        series['nfci'] = results['nfci']
+    for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched', 'hayes_pos', 'rde'):
         v = results.get(k)
         if v:
             series[k] = v
