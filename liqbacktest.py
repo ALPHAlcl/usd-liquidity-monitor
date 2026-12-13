@@ -228,12 +228,15 @@ def main(argv):
     ndx = L.fetch_fred('NASDAQ100')
     btc = fetch_price('BTCUSDT', 'XBTUSD', 'BTC-USD')
     gold = {}
+    gold_src = '—'
     try:
         gold = fetch_gold_5y()
+        gold_src = 'Yahoo GC=F'
         print('  黄金：Yahoo GC=F %d 天' % len(gold))
     except Exception as e:
         print('  雅虎黄金失败（%s），改用 PAXG 链' % e)
         gold = fetch_price('PAXGUSDT', 'PAXGUSD', 'PAXG-USD')
+        gold_src = 'PAXG（Binance/Kraken）'
     print('  BTC %d 天, 黄金 %d 天, 纳指 %d 天' % (len(btc), len(gold), len(ndx)))
 
     cal = [d for d in build_calendar(ndx, gold, btc) if d >= START]
@@ -384,7 +387,7 @@ def main(argv):
     meta = {'version': BT_VERSION, 'commit': code_version(),
             'data_end': cal[-1] if cal else '—',
             'start': cal[0] if cal else '—',
-            'cfg_hash': cfg_fingerprint(cfg),
+            'cfg_hash': cfg_fingerprint(cfg), 'gold_src': gold_src,
             'now': datetime.now(TZ).strftime('%Y-%m-%d %H:%M')}
     html = render(events, stats, sorted(btc), sorted(gold), bool(gold), cal, base, meta)
     with open(OUT, 'w', encoding='utf-8') as f:
@@ -487,12 +490,13 @@ def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None, me
 
     m = meta or {}
     stamp = ('<b>可复现信息</b>：口径版本 <code>%s</code> · 代码 commit <code>%s</code> · '
-             '数据区间 %s ~ %s · 阈值指纹 <code>%s</code> · 生成于 %s（北京）<br>'
+             '数据区间 %s ~ %s · 阈值指纹 <code>%s</code> · 金价来源 %s · 生成于 %s（北京）<br>'
              '方法（可对照代码）：统一美国交易日历（build_calendar / fwd / trail）· '
              '未来收益 20/60 个交易日 · 事件级冷却 %d 个交易日（last_fire）· '
              '无条件基准每 5 个交易日采样（baseline）'
              % (m.get('version', '—'), m.get('commit', '—'), m.get('start', '—'),
-                m.get('data_end', '—'), m.get('cfg_hash', '—'), m.get('now', '—'), COOLDOWN))
+                m.get('data_end', '—'), m.get('cfg_hash', '—'), m.get('gold_src', '—'),
+                m.get('now', '—'), COOLDOWN))
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>美元流动性 · 规则回测</title><style>%s</style></head><body><div class="wrap">
 <h1>规则回测：SRF→RMP 剧本在历史上管用吗？</h1>
@@ -528,7 +532,7 @@ SOFR（当天收盘时还没发布，防前视偏差）。DIVERGENCE 来自《�
 金价优先雅虎 GC=F，失败时退回 PAXG 并标注。</div>
 
 <div class="help">
-<p><b>1. 这是 in-sample。</b>阈值（200 亿 / 10bp / 200 亿）本来就是照着这段历史挑的，
+<p><b>1. 这是 in-sample。</b>阈值（SRF 200 亿 / 利差 10bp / 短债 150 亿）本来就是照着这段历史挑的，
 所以「事后表现好」有自我实现的成分。它证明的是「规则能捕捉到历史事件」，不是「能预测未来」。</p>
 <p><b>2. 样本很小。</b>SRF 2021 年底才有数据，5 年里真正的大事件只有 2025 年末那波和 2026 年几次。</p>
 <p><b>3. 事件会重叠。</b>同一段紧张期可能连续触发多条，统计上不独立。</p>

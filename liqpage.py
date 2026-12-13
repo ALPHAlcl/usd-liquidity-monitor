@@ -623,6 +623,9 @@ def render(series, state, cfg, result):
              H.escape(str(m.get('real10_date') or '—')), H.escape(str(m.get('dxy_date') or '—')))
 
     rules = result.get('rules') or []
+    # 按严重度排序：已触发 > 警示 > 信号 > 背景（同级别保持原顺序）
+    _order = {'trigger': 0, 'warn': 1, 'signal': 2, 'info': 3}
+    rules = sorted(rules, key=lambda r: _order.get(r.get('level'), 9))
     if rules:
         rules_html = '<ul class="rules">' + ''.join(
             '<li><span class="pill %s">%s</span>%s</li>'
@@ -829,7 +832,7 @@ def render(series, state, cfg, result):
                   '真正的判断依据是纽约联储的「准备金需求弹性（RDE）」——'
                   '准备金供给变化会不会推高隔夜利率。这里只用来提示方向。'
                   '<b>净流动性 = 美联储总资产 − 财政部账户(TGA) − 隔夜逆回购(RRP)</b>：'
-                  '它比单看准备金更接近「系统里真正能用的钱」。<b>看变化速度比看绝对水平重要</b>——'
+                  '它是比单看准备金更接近「系统里相对可用的钱」的代理指标（仍不等于可投资的现金总量）。<b>看变化速度比看绝对水平重要</b>——'
                   '净流动性低但在回升，往往是拐点前兆。'
                   '<b>NFCI/ANFCI</b> 是芝加哥联储的金融条件指数（负=比历史平均松、正=紧）；'
                   '<b>RDE</b> 是纽约联储的「准备金需求弹性」——只要它的 95% 区间还包含 0，'
@@ -925,22 +928,24 @@ def render(series, state, cfg, result):
              % (_lm().code_version(), _lm().cfg_fingerprint(cfg),
                 datetime.now(TZ).strftime('%Y-%m-%d %H:%M')))
     foot = ('<div class="foot">数据来源：纽约联储 Markets API（SRF 每日操作结果 / SOFR·EFFR·OBFR / '
-            'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD、NASDAQ100、DFII10、DTWEXBGS）、'
-            'Binance/Kraken/Coinbase（BTC/PAXG）、Yahoo（黄金 GC=F、KRE）、美联储 SEP + FOMC 声明、'
-            '纽约联储 RMP 操作周期表 + RDE（xlsx）、方程式新闻（api.eqn.news）、fxtwitter（Hayes 动态）。'
-            '全部免 key，0 token。<br>'
+            'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD、WALCL、NASDAQ100、DFII10、'
+            'DTWEXBGS、NFCI、ANFCI）、Binance/Kraken/Coinbase（BTC/PAXG）、Yahoo（黄金 GC=F、KRE）、'
+            '美联储 SEP + FOMC 声明、纽约联储 RMP 操作周期表 + RDE（xlsx）、'
+            '方程式新闻（api.eqn.news）、fxtwitter（Hayes 动态）。全部免 key，0 token。<br>'
             '逻辑：SRF 用量飙升 → 联储临时接盘 → 缓冲耗尽 → 被迫买短债（RMP）→ 黄金先动、'
-            '风险资产见底。<br>'
+            '风险资产后动（是否见底要看回测，本页不背书）。<br>'
             '<a href="liq-backtest.html">→ 看规则回测（历史触发点与之后金/币表现）</a><br>'
-            '%s<br>'
             '<b>0 token</b>：本页由本地 Python 标准库脚本生成，无 API key、无模型调用、无第三方包；'
-            '每轮约 20 个请求；SEP/声明/新闻 12–3 小时、Hayes 2 小时、RMP 计划 6 小时、RDE 7 天、KRE 2 小时'
-            '走缓存，平均每 2 小时一轮，全部免 key。<br>'
-            '阈值可在 liq-config.json 覆盖：SRF 挤压线 %s / 利差 %s / '
-            '准备金下限 %s / RRP 下限 %s / 短债周增 %s。</div>'
-            % (yi(cfg['srf_stress_abs']), '%.0fbp' % cfg['spread_stress_bp'],
-               wan(cfg['reserves_low']), yi(cfg['rrp_low']),
-               yi(cfg['bills_purchase_wow']), stamp))
+            '每轮约 20 个请求；SEP/声明/新闻 12–3 小时、Hayes 2 小时、RMP 计划 6 小时、RDE 7 天、'
+            'KRE 2 小时走缓存，平均每 2 小时一轮，全部免 key。<br>'
+            '阈值可在 liq-config.json 覆盖：SRF 挤压线 {srf} / 利差 {spread} / '
+            '准备金下限 {reserves} / RRP 下限 {rrp} / 短债周增 {bills}。<br>{stamp}</div>'
+            ).format(srf=yi(cfg['srf_stress_abs']),
+                     spread='%.0fbp' % cfg['spread_stress_bp'],
+                     reserves=wan(cfg['reserves_low']),
+                     rrp=yi(cfg['rrp_low']),
+                     bills=yi(cfg['bills_purchase_wow']),
+                     stamp=stamp)
 
     html = head + ''.join(body) + foot + '</div></body></html>'
 
@@ -1393,7 +1398,8 @@ def hayes_window(series, m, cfg):
                  % ('是' if per.get('rmp') else '否',
                     len(_exec_ops), yi(_exec_amt) if _exec_amt else '—',
                     H.escape(str(per.get('start') or '—')),
-                    syi(m.get('bills_wow')), wan(_res_chg) if _res_chg is not None else '—'))
+                    syi(m.get('bills_wow')),
+                    ('%+.0f 亿' % (_res_chg / 1e8)) if _res_chg is not None else '—'))
     if tsy7 is not None:
         rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
                      '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
@@ -1509,8 +1515,8 @@ GLOSSARY = """
 <td>芝加哥联储的周度指数，综合货币市场、债市、股市、银行与影子银行。<b>&lt;0 比历史平均松、&gt;0 偏紧</b>；
 看 4 周变化比看绝对值有用</td></tr>
 <tr><td>RDE</td><td>Reserve Demand Elasticity 准备金需求弹性</td>
-<td>纽约联储的研究指标：准备金供给变 1% 时联邦基金利率会动多少 bp。区间不含 0 = 准备金开始真正稀缺；
-比「准备金 3 万亿」这种固定线更硬（月更，xlsx 数据）</td></tr>
+<td>纽约联储的研究指标：准备金供给变 1% 时联邦基金利率会动多少 bp。区间不含 0 = 开始有统计上可识别的
+影响（可能是 abundant→ample，不等于 scarce）；比「准备金 3 万亿」固定线更硬（月更，xlsx 数据）</td></tr>
 <tr><td>KRE</td><td>SPDR S&amp;P Regional Banking ETF 区域银行指数</td>
 <td>美国中小银行的股价篮子。资金面一紧，它通常最先跌（2023 硅谷银行就是这样），所以用来确认「银行体系有压力」</td></tr>
 <tr><td>NDX / 纳指100</td><td>Nasdaq-100 指数</td><td>美国最大的 100 家科技公司股票指数，海耶斯的「逼宫线」就画在它身上</td></tr>
@@ -1678,7 +1684,8 @@ BTC 在 ~4.1 万美元见底，并用 ZEC 当「高 beta BTC」。</p>
 AI/网络/加密/量子措辞（他要的「口头承认」）——最新一份<b>没有提</b>。</p>
 
 <h3>他的仓位 &amp; 接下来盯什么</h3>
-<p><b>他的仓位：</b>小仓 TWAP 买 ZEC/HYPE/UNI/ENA，说「BTC 底在 4.1 万」，等联储认怂再「开炮」。
+<p><b>他的仓位：</b>12-12 他说「I doubled our directional risk」（翻倍方向性仓位）：UNI / HYPE / ENA / ZEC，
+并认为 BTC 底在 4.1 万附近、可能还有一跌再买；等联储「认怂」再加码。
 <b>顺序：</b>顶和底都是金先动、币跟上、纳指最后（资产卡就是按这个顺序排的）。</p>
 <p><b>近期日程：</b>%s</p>
 <p class="q">※ 本页不预测价格，只回答「条件是否成立」；所有阈值都能在 liq-config.json 里改。</p>
@@ -1802,13 +1809,14 @@ def method_block(cfg):
 准备金与 RRP 缓冲耗尽 → 联储被迫通过 RMP 购买短期国债（名义上是「储备管理」，实际是扩表）→
 黄金先动、风险资产后动。</p>
 <p><b>数据：</b>SRF 每日操作结果、SOFR/EFFR/OBFR、SOMA 持仓来自纽约联储 Markets Data API；
-IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官方公开数据，无需密钥。</p>
+IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP（RRPONTSYD）、美联储总资产（WALCL）、
+金融条件（NFCI/ANFCI）来自 FRED；准备金需求弹性（RDE）来自纽约联储官方 xlsx。均为公开数据，无需密钥。</p>
 <p><b>方法：</b>把推理拆成 6 条触发规则（SRF、利差、持续挤压、买短债、逼宫线、官方公告 RMP）
 + 1 条背离信号 + 3 条提醒（FOMC 临近、红灯后金先动复核、单笔 ≥100 亿大额购买）+ 1 条背景规则（缓冲），每 2 小时跑一次，只在状态灯变化或
 新规则出现时通知。数据层做过对账：按日汇总 SRF 操作金额，2026-12-01 得 34.010 十亿美元
 （340.1 亿）、近 12 个月峰值 2025-12-31 得 74.600 十亿美元（746.0 亿），与公开图表逐位一致。</p>
 <p><b>净流动性：</b>Net Liquidity = 美联储总资产（WALCL，FRED 周频）− TGA（WTREGEN）− ON RRP（RRPONTSYD）。
-它扣掉财政部账户和逆回购吸收的资金，更接近「系统里真正能用的钱」。本页同时给出 4 周 / 13 周变化——
+它扣掉财政部账户和逆回购吸收的资金，是「系统里相对可用的钱」的代理指标（不等于可投资的现金总量）。本页同时给出 4 周 / 13 周变化——
 <b>看变化速度比看绝对水平重要</b>（这是 2026-12-14 外部审阅报告的建议，已采纳）。</p>
 <p><b>外部审阅采纳情况（2026-12-14）：</b>已修：①回测多资产统一到美国交易日历（此前 BTC 的「60 日」是 60 自然日）；
 ②触发事件加 20 交易日冷却期，避免连续触发重复计数；③增加「同期无条件基准」对照；④RMP 拆成
