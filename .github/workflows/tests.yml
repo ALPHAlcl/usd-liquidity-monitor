@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
 
+# 连续快速推送时取消旧的运行，避免排队+被取消产生「假失败」通知
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unit:
     runs-on: ${{ matrix.os }}
@@ -12,9 +17,10 @@ jobs:
       matrix:
         include:
           # Python 3.9 在 ubuntu-24.04 镜像上装不上（setup-python 已弃用），固定 22.04
+          # 纯 stdlib 代码，ubuntu 两个 Python 版本足够；macOS runner 偶发取消/排队，
+          # 会产生误导性的「测试失败」邮件，故移除（2026-12-14）
           - { os: ubuntu-22.04, python: "3.9" }
           - { os: ubuntu-latest, python: "3.12" }
-          - { os: macos-latest, python: "3.12" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
