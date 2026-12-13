@@ -571,6 +571,8 @@ def render(series, state, cfg, result):
             '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 逼宫线 %s</div></div>'
             '<div class="card"><div class="k">ZEC（他的高 beta 标的）</div><div class="v">$%s</div>'
             '<div class="n">20 日 %s · 60 日 %s · 他说「BTC 是马、ZEC 是快马」</div></div>'
+            '<div class="card"><div class="k">区域银行 KRE（压力确认）</div><div class="v">$%s</div>'
+            '<div class="n">20 日 %s · 60 日 %s · 距 1 年高点 %s · 距 1 年低点 %s</div></div>'
             '</div>'
             '<div class="note">10Y 实际利率 <b>%s%%</b>（20 日 %s）· 美元指数 <b>%s</b>（20 日 %s）'
             '—— %s（实际利率截至 %s、美元指数截至 %s）<br><span style="font-size:11px">价格与 20/60 日涨跌幅均按 <b>UTC 已收盘</b>的日线计算，'
@@ -585,6 +587,9 @@ def render(series, state, cfg, result):
              ('%.0f' % m['ndx_mar_low']) if m.get('ndx_mar_low') else '—',
              ('%.2f' % m['zec_px']) if m.get('zec_px') else '—',
              pct(m.get('zec_ret20')), pct(m.get('zec_ret60')),
+             ('%.2f' % m['kre_px']) if m.get('kre_px') else '—',
+             pct(m.get('kre_ret20')), pct(m.get('kre_ret60')),
+             pct(m.get('kre_hi_gap')), pct(m.get('kre_low_gap')),
              ('%.2f' % m['real10']) if m.get('real10') is not None else '—',
              pct(m.get('real10_chg20')),
              ('%.1f' % m['dxy']) if m.get('dxy') is not None else '—',
@@ -798,7 +803,8 @@ def render(series, state, cfg, result):
             '<span style="color:#58a6ff">■</span> BTC　'
             '<span style="color:#8b949e">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
             asset_chart,
-            howto('三条线都换算成「120 天前 = 100」的指数，所以比的是<b>涨跌幅</b>不是价格。'
+            howto('<b>区域银行 KRE 是什么：</b>美国中小银行的股价指数（ETF）。资金一紧，最先崩的就是它——2023 年硅谷银行那次就是准备金被抽干、KRE 先跌。所以它放在确认层：<b>KRE 创新低 + SRF 放量</b>比单看 SRF 更可信。'
+                  '三条线都换算成「120 天前 = 100」的指数，所以比的是<b>涨跌幅</b>不是价格。'
                   '线越靠上涨得越多；看右端三条线分不分家，就知道「金先动、币跟上、股票最后」有没有在发生。'
                   '鼠标悬停能看到任意一天三条线的具体数值。'),
             '<h2>二、资金面图</h2>',
@@ -1384,6 +1390,8 @@ GLOSSARY = """
 <tr><td>FOMC</td><td>联邦公开市场委员会</td><td>决定利率的机构，每年开 8 次会。共 19 位参与者：7 位理事 + 12 位地区联储主席；
 投票的只有 12 位（7 理事 + 纽约联储主席 + 4 位轮值主席）。理事由总统提名、参议院批准，任期 14 年；
 主席/副主席任期 4 年；地区联储主席由各地联储自己选，总统无权过问</td></tr>
+<tr><td>KRE</td><td>SPDR S&amp;P Regional Banking ETF 区域银行指数</td>
+<td>美国中小银行的股价篮子。资金面一紧，它通常最先跌（2023 硅谷银行就是这样），所以用来确认「银行体系有压力」</td></tr>
 <tr><td>NDX / 纳指100</td><td>Nasdaq-100 指数</td><td>美国最大的 100 家科技公司股票指数，海耶斯的「逼宫线」就画在它身上</td></tr>
 <tr><td>bp</td><td>basis point 基点</td><td>0.01%，10bp = 0.1%。利率类数字都用它，因为变化很小</td></tr>
 <tr><td>GC=F</td><td>COMEX 黄金期货</td><td>纽约商品交易所的黄金价格（黄金卡的数据源之一）</td></tr>
@@ -1597,7 +1605,11 @@ def limits_block():
 抓不到时页面沿用上次缓存，并标明「更新于」。RMP 直观测取自纽约联储操作结果，
 其中含到期再投资的滚动购买，必须与周度 SOMA 净增交叉验证。</dd>
 
-<dt>5. 只回答「条件是否成立」，不预测价格</dt>
+<dt>5. KRE 只是股价代理，且雅虎会限流</dt>
+<dd>区域银行压力最真实的指标是存款流失、贴现窗口用量和债券浮亏，本页只能用 KRE 股价近似；
+雅虎对高频请求会返回 429，所以 KRE 带 2 小时缓存、失败沿用旧图。它只做确认，不参与判灯。</dd>
+
+<dt>6. 只回答「条件是否成立」，不预测价格</dt>
 <dd>红灯有两种来源：官方公告的 RMP 计划（确认将于下期执行）、或短债周增过线（含再投资）。
 两者都不等于价格立刻上涨（本页回测：公告/买债后 60 日金和币中位收益为负）；绿灯也不代表安全。
 所有阈值都是人为设定，可以按自己的判断在 liq-config.json 里改。</dd>

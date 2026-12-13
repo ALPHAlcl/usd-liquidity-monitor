@@ -71,6 +71,8 @@ UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36')
 # FRED 对浏览器 UA 的 urllib 请求会挂住不返回（实测），用 curl 的 UA 立刻正常。
 UA_FRED = 'curl/8.7.1'
+# 雅虎对「带完整 Chrome 标识」的 UA 会 429，用这个短 UA 反而稳定（2026-12-14 实测）
+UA_YAHOO = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
 TZ = timezone(timedelta(hours=8))
 
 DEFAULTS = {
@@ -161,8 +163,8 @@ def network_ok(timeout=10, tries=2):
     return False
 
 
-def get_json(url):
-    return json.loads(http_get(url).decode('utf-8', 'replace'))
+def get_json(url, ua=None):
+    return json.loads(http_get(url, ua=ua).decode('utf-8', 'replace'))
 
 
 def parse_date(s):
@@ -405,7 +407,7 @@ def fetch_gold(n=200):
     """雅虎 GC=F 日线收盘。免 key。"""
     rng = '2y' if n > 260 else '1y'
     url = 'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=%s&interval=1d' % rng
-    d = get_json(url)
+    d = get_json(url, ua=UA_YAHOO)
     r = ((d.get('chart') or {}).get('result') or [None])[0]
     if not r:
         raise ValueError('yahoo chart 无 result')
@@ -419,6 +421,42 @@ def fetch_gold(n=200):
     if len(out) < 30:
         raise ValueError('雅虎黄金返回 %d 行' % len(out))
     GOLD_SRC['label'] = 'GC=F'
+    return out
+
+
+KRE_FILE = os.path.join(DATA, 'liq-kre.json')
+
+
+def fetch_kre(n=260):
+    """区域银行 ETF（KRE）日线收盘：银行体系压力的最直接股价代理。
+    Yahoo 会限流（429），所以带 2 小时本地缓存；失败沿用旧数据。"""
+    cached = load_json(KRE_FILE, None) or {}
+    if _cache_fresh('kre', 2) and cached.get('prices'):
+        return {k: float(v) for k, v in cached['prices'].items()}
+    url = 'https://query1.finance.yahoo.com/v8/finance/chart/KRE?range=1y&interval=1d'
+    try:
+        d = get_json(url, ua=UA_YAHOO)
+    except Exception:
+        if cached.get('prices'):
+            return {k: float(v) for k, v in cached['prices'].items()}
+        raise
+    r = ((d.get('chart') or {}).get('result') or [None])[0]
+    if not r:
+        raise ValueError('yahoo KRE 无 result')
+    ts = r.get('timestamp') or []
+    cl = ((r.get('indicators') or {}).get('quote') or [{}])[0].get('close') or []
+    out = {}
+    for t, c in zip(ts, cl):
+        if c is None:
+            continue
+        out[datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d')] = float(c)
+    if len(out) < 30:
+        if cached.get('prices'):
+            return {k: float(v) for k, v in cached['prices'].items()}
+        raise ValueError('KRE 返回 %d 行' % len(out))
+    write_json_atomic(KRE_FILE, {'prices': out,
+                                 'updated': datetime.now(TZ).strftime('%m-%d %H:%M')})
+    _cache_mark('kre')
     return out
 
 
@@ -1086,6 +1124,15 @@ def evaluate(series, cfg):
     metrics['price_closed_date'] = max(x for x in (pd_g, pd_b) if x) if (pd_g or pd_b) else None
     metrics['real10'] = last_price(prices, 'real10')
     metrics['dxy'] = last_price(prices, 'dxy')
+    metrics['kre_px'] = last_price(prices, 'kre')
+    metrics['kre_ret20'] = ret_over_closed(prices, 'kre', 20)
+    metrics['kre_ret60'] = ret_over_closed(prices, 'kre', 60)
+    _kr = [(d, prices[d]['kre']) for d in sorted(prices) if prices[d].get('kre') is not None]
+    if _kr:
+        _kv = [v for _, v in _kr]
+        _hi, _lo = max(_kv), min(_kv)
+        metrics['kre_hi_gap'] = (metrics['kre_px'] / _hi - 1) * 100 if metrics['kre_px'] else None
+        metrics['kre_low_gap'] = (metrics['kre_px'] / _lo - 1) * 100 if metrics['kre_px'] else None
     metrics['real10_date'] = last_closed(prices, 'real10')[0]
     metrics['dxy_date'] = last_closed(prices, 'dxy')[0]
     metrics['real10_chg20'] = ret_over_closed(prices, 'real10', 20)
@@ -1188,6 +1235,15 @@ def evaluate(series, cfg):
                       'text': '纽约联储单笔短债购买 %.0f 亿，超过日常滚动规模（17–36 亿/笔）'
                               % (_mx / 1e8),
                       'value': _mx})
+
+    # 区域银行（KRE）：银行股先跌时，说明资金压力已经在股价里定价（不改灯，供确认）
+    _k20, _klow = metrics.get('kre_ret20'), metrics.get('kre_low_gap')
+    if _k20 is not None and _k20 <= -8:
+        rules.append({'id': 'KRE_STRESS', 'level': 'info',
+                      'text': '区域银行 ETF 20 日 %+.1f%%（KRE %.1f）%s——银行股在定价资金压力'
+                              % (_k20, metrics.get('kre_px') or 0,
+                                 '，且距 1 年低点仅 %+.1f%%' % _klow if (_klow is not None and _klow <= 2) else ''),
+                      'value': _k20})
 
     # ===== 海耶斯 12-02《黄仁勋福音》追加规则 =====
     ndx, mar = metrics.get('ndx_px'), metrics.get('ndx_mar_low')
@@ -1463,6 +1519,7 @@ def collect(series, cfg, backfill=False):
         ('real10', lambda: fetch_fred('DFII10', since)),
         ('dxy', lambda: fetch_fred('DTWEXBGS', since)),
         ('ndx', lambda: fetch_fred('NASDAQ100', since)),
+        ('kre', fetch_kre),
         ('sep', fetch_sep),
         ('statement', fetch_statement),
         ('news', fetch_news),
@@ -1494,6 +1551,10 @@ def collect(series, cfg, backfill=False):
                  results.get('soma') or {})
     merge_prices(series, results.get('btc') or {}, gold,
                  results.get('real10'), results.get('dxy'), results.get('ndx'))
+    if results.get('kre'):
+        prices = series.setdefault('prices', {})
+        for day, v in results['kre'].items():
+            prices.setdefault(day, {})['kre'] = v
     if results.get('zec'):
         prices = series.setdefault('prices', {})
         for day, v in results['zec'].items():

@@ -504,6 +504,35 @@ class TestNotifyUrl(unittest.TestCase):
         self.assertTrue(u.endswith('liq-history.html'), u)
 
 
+class TestKre(unittest.TestCase):
+    """区域银行 KRE：指标计算 + 规则 + 页面卡片"""
+
+    def _series(self):
+        import datetime as dt
+        s = make_series()
+        prices = {}
+        d0 = dt.date(2026, 11, 1)
+        for i in range(40):
+            day = (d0 + dt.timedelta(days=i)).strftime('%Y-%m-%d')
+            prices[day] = {'kre': 80 - i * 0.5}
+        s['prices'] = prices
+        return s
+
+    def test_metrics_and_rule(self):
+        r = liqmon.evaluate(self._series(), CFG)
+        m = r['metrics']
+        self.assertAlmostEqual(m['kre_px'], 60.5, places=1)
+        self.assertLess(m['kre_ret20'], -8)
+        self.assertTrue(any(x['id'] == 'KRE_STRESS' for x in r['rules']))
+
+    def test_card_in_page(self):
+        s = self._series()
+        r = liqmon.evaluate(s, CFG)
+        html = liqpage.render(s, {}, CFG, r)
+        self.assertIn('区域银行 KRE', html)
+        self.assertIn('距 1 年低点', html)
+
+
 class TestDotPlot(unittest.TestCase):
     def test_svg_renders_dots(self):
         dots = {'2026': {'counts': {'4.125': 18}, 'n': 18, 'median': 4.125},
