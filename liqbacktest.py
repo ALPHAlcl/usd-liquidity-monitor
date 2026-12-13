@@ -18,8 +18,11 @@
   - 事件之间可能重叠（连续几个月都在触发）
 """
 import bisect
+import hashlib
+import json
 import os
 import statistics
+import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -32,6 +35,13 @@ OUT = os.path.join(L.DATA, 'liq-backtest.html')
 
 START = '2021-12-01'
 HORIZONS = (5, 20, 60)
+# 口径版本：改回测方法（日历/冷却/基准等）时必须手动 +1，方便对外复现
+BT_VERSION = 'bt-2026.12.14.1'
+COOLDOWN = 20
+
+
+code_version = L.code_version
+cfg_fingerprint = L.cfg_fingerprint
 
 
 def fetch_binance(symbol, start='2021-12-01'):
@@ -291,8 +301,7 @@ def main(argv):
             who = 'both' if (g_ok and b_ok) else ('gold' if g_ok else 'btc')
         gap20 = (best - n20) if (best is not None and n20 is not None) else None
 
-        # 事件冷却：同一规则 20 个交易日内只记一次（审计建议：合并连续触发为独立事件）
-        COOLDOWN = 20
+        # 事件冷却：同一规则 20 个交易日内只记一次（事件级去重，不依赖状态边沿）
         ci = bisect.bisect_left(cal, d)
         for rid in sorted(cur - active_prev):
             last = last_fire.get(rid)
@@ -372,14 +381,19 @@ def main(argv):
 
     if dry:
         return 0
-    html = render(events, stats, sorted(btc), sorted(gold), bool(gold), cal, base)
+    meta = {'version': BT_VERSION, 'commit': code_version(),
+            'data_end': cal[-1] if cal else '—',
+            'start': cal[0] if cal else '—',
+            'cfg_hash': cfg_fingerprint(cfg),
+            'now': datetime.now(TZ).strftime('%Y-%m-%d %H:%M')}
+    html = render(events, stats, sorted(btc), sorted(gold), bool(gold), cal, base, meta)
     with open(OUT, 'w', encoding='utf-8') as f:
         f.write(html)
     print('\n已写：%s' % OUT)
     return 0
 
 
-def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None):
+def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None, meta=None):
     def f(v):
         return '%+.1f%%' % v if v is not None else '—'
 
@@ -471,6 +485,14 @@ def render(events, stats, btc_days, gold_days, has_gold, cal=None, base=None):
              '%+.1f%%' % g60s if g60s is not None else '—',
              '%+.1f%%' % g60n if g60n is not None else '—'))
 
+    m = meta or {}
+    stamp = ('<b>可复现信息</b>：口径版本 <code>%s</code> · 代码 commit <code>%s</code> · '
+             '数据区间 %s ~ %s · 阈值指纹 <code>%s</code> · 生成于 %s（北京）<br>'
+             '方法（可对照代码）：统一美国交易日历（build_calendar / fwd / trail）· '
+             '未来收益 20/60 个交易日 · 事件级冷却 %d 个交易日（last_fire）· '
+             '无条件基准每 5 个交易日采样（baseline）'
+             % (m.get('version', '—'), m.get('commit', '—'), m.get('start', '—'),
+                m.get('data_end', '—'), m.get('cfg_hash', '—'), m.get('now', '—'), COOLDOWN))
     return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>美元流动性 · 规则回测</title><style>%s</style></head><body><div class="wrap">
 <h1>规则回测：SRF→RMP 剧本在历史上管用吗？</h1>
@@ -515,6 +537,7 @@ SOFR（当天收盘时还没发布，防前视偏差）。DIVERGENCE 来自《�
 </div>
 
 <div class="foot">
+%s<br>
 数据：纽约联储 Markets API（SRF 操作结果、SOFR）、FRED（IORB、SOMA 持仓）、
 Binance（BTC、PAXG 代理黄金）、Yahoo（黄金 GC=F，失败时退 PAXG）。全部免 key。<br>
 重跑：<code>python3 ~/.xwatch/liq/liqbacktest.py</code>
@@ -525,7 +548,7 @@ Binance（BTC、PAXG 代理黄金）、Yahoo（黄金 GC=F，失败时退 PAXG�
                       - datetime.strptime(START, '%Y-%m-%d').date()).days / 365)),
         datetime.now(TZ).strftime('%Y-%m-%d %H:%M'),
         l1, l2, l3, l4,
-        ''.join(srows), min(40, len(events)), ''.join(rows))
+        ''.join(srows), min(40, len(events)), ''.join(rows), stamp)
 
 
 if __name__ == '__main__':

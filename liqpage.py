@@ -4,6 +4,12 @@
 import html as H
 from datetime import datetime, timedelta, timezone
 
+
+def _lm():
+    """惰性导入 liqmon（liqmon 会 import 本模块，放顶层会循环）"""
+    import liqmon
+    return liqmon
+
 TZ = timezone(timedelta(hours=8))
 
 RULE_NAMES = {
@@ -827,7 +833,11 @@ def render(series, state, cfg, result):
                   '净流动性低但在回升，往往是拐点前兆。'
                   '<b>NFCI/ANFCI</b> 是芝加哥联储的金融条件指数（负=比历史平均松、正=紧）；'
                   '<b>RDE</b> 是纽约联储的「准备金需求弹性」——只要它的 95% 区间还包含 0，'
-                  '就说明准备金对利率的推力还不显著、银行体系仍是「充裕」状态。'), fresh_html, asset_cards,
+                  '就说明准备金对利率的推力还不显著、银行体系仍是「充裕（abundant）」状态。'
+                  '<b>注意区分三档：</b>abundant（充裕，供给变化对利率几乎无影响）→ ample（充足，'
+                  '开始有可识别的敏感性）→ scarce（稀缺，需求曲线明显变陡）。'
+                  'RDE 变显著最多说明「可能从 abundant 进入 ample」，<b>不等于已经 scarce</b>；'
+                  '而且 RDE 是纽约联储的研究性估计，不是联储或 FOMC 的官方判定。'), fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
             '这里只提供证据，不下结论。</div>',
@@ -904,9 +914,16 @@ def render(series, state, cfg, result):
                howto('每个数据源有各自的发布节奏：SRF/SOFR 是日频、H.4.1 是周频、'
                      'FOMC 点阵图一年只有 4 次。落后天数是相对今天算的——周频/公告制来源落后几天属正常，'
                      '标黄只是提示「这个数字不是今天的」。')),
+            '<div class="help"><h3 class="cap">数据血缘（从原始接口到页面读数）</h3>%s'
+            '<p class="q" style="color:#8b949e">每个数字都能沿这张表回溯到官方接口；'
+            '观测日 ≠ 发布时间（H.4.1 周四发布的是周三的数据）。</p></div>' % lineage_block(),
             '<h2>十、已知局限（这些不是 bug，是数据和方法本身的边界）</h2>', limits_block(),
             '<h2>十一、方法与出处</h2>', method_block(cfg)]
 
+    stamp = ('<b>可复现信息</b>：代码 commit <code>%s</code> · 阈值指纹 <code>%s</code> · '
+             '规则口径 v2026-12-14 · 生成于 %s（北京）'
+             % (_lm().code_version(), _lm().cfg_fingerprint(cfg),
+                datetime.now(TZ).strftime('%Y-%m-%d %H:%M')))
     foot = ('<div class="foot">数据来源：纽约联储 Markets API（SRF 每日操作结果 / SOFR·EFFR·OBFR / '
             'SOMA 持仓）、FRED（IORB、WRESBAL、WTREGEN、RRPONTSYD、NASDAQ100、DFII10、DTWEXBGS）、'
             'Binance/Kraken/Coinbase（BTC/PAXG）、Yahoo（黄金 GC=F、KRE）、美联储 SEP + FOMC 声明、'
@@ -915,6 +932,7 @@ def render(series, state, cfg, result):
             '逻辑：SRF 用量飙升 → 联储临时接盘 → 缓冲耗尽 → 被迫买短债（RMP）→ 黄金先动、'
             '风险资产见底。<br>'
             '<a href="liq-backtest.html">→ 看规则回测（历史触发点与之后金/币表现）</a><br>'
+            '%s<br>'
             '<b>0 token</b>：本页由本地 Python 标准库脚本生成，无 API key、无模型调用、无第三方包；'
             '每轮约 20 个请求；SEP/声明/新闻 12–3 小时、Hayes 2 小时、RMP 计划 6 小时、RDE 7 天、KRE 2 小时'
             '走缓存，平均每 2 小时一轮，全部免 key。<br>'
@@ -922,7 +940,7 @@ def render(series, state, cfg, result):
             '准备金下限 %s / RRP 下限 %s / 短债周增 %s。</div>'
             % (yi(cfg['srf_stress_abs']), '%.0fbp' % cfg['spread_stress_bp'],
                wan(cfg['reserves_low']), yi(cfg['rrp_low']),
-               yi(cfg['bills_purchase_wow'])))
+               yi(cfg['bills_purchase_wow']), stamp))
 
     html = head + ''.join(body) + foot + '</div></body></html>'
 
@@ -1692,6 +1710,39 @@ def usage_block(m, cfg):
 </div>"""
 
 
+
+def lineage_block():
+    """数据血缘表：每个字段从哪来、什么频率、观测日是什么意思、怎么换算的（静态文档）"""
+    rows = [
+        ('SRF 用量', 'NY Fed `/api/rp/`', '日', '当日操作结果（工作日）', '美元 ÷ 1e8 → 亿'),
+        ('SOFR / EFFR / OBFR', 'NY Fed `/api/rates/`', '日', '前一交易日', '百分比'),
+        ('IORB', 'FRED `IORB`', '日', '前一交易日', '百分比'),
+        ('RRP 余额', 'FRED `RRPONTSYD`', '日', '当日', '十亿美元'),
+        ('准备金', 'FRED `WRESBAL`（H.4.1）', '周', '周三当周平均', '百万美元 → 万亿'),
+        ('TGA', 'FRED `WTREGEN`', '周', '周三时点', '百万美元'),
+        ('SOMA 短债', 'NY Fed `/api/soma/summary.json`', '周', '周三时点', '周增 = 差分 ÷ 周数'),
+        ('美联储总资产', 'FRED `WALCL`', '周', '周三', '百万美元 → 万亿；NL = WALCL − TGA − RRP'),
+        ('纳指 100', 'FRED `NASDAQ100`', '日', '收盘', '指数'),
+        ('10Y 实际利率', 'FRED `DFII10`', '日', '收盘', '百分比'),
+        ('美元指数', 'FRED `DTWEXBGS`', '日/周', '收盘', '广义贸易加权指数（非 ICE DXY）'),
+        ('SEP 点阵图', 'Fed `fomcprojtabl*.htm`', '季度', '会议日', '中位数 %；逐点分布来自 SEP PDF'),
+        ('FOMC 声明', 'Fed 官方 statement HTML', '会议日', '会议日', '关键词扫描（AI/网络/加密/量子）'),
+        ('RMP 计划', 'NY Fed 操作周期表 HTML', '按周期', '公告日', '美元 ÷ 1e8 → 亿；区分再投资/新增'),
+        ('RMP 执行', 'NY Fed `/api/tsy/purchases/results`', '日', '成交日', '美元；含到期再投资'),
+        ('RDE', 'NY Fed RDE `download-data`（xlsx）', '月', '估计的最后一个交易日', '中位弹性 + 95%/68% 区间'),
+        ('NFCI / ANFCI', 'FRED `NFCI` / `ANFCI`', '周', '周三', '指数（<0 偏松）'),
+        ('KRE', 'Yahoo `KRE` chart API', '日', '收盘', '美元'),
+        ('BTC / PAXG / ZEC', 'Binance / Kraken / Coinbase', '日', 'UTC 收盘', '美元'),
+        ('黄金', 'Yahoo `GC=F`（失败退 PAXG）', '日', '收盘', '美元/盎司'),
+        ('Hayes 动态/持仓', 'fxtwitter + 以太坊公共 RPC', '事件', '发帖时间 / 区块', '文本解析 + balanceOf'),
+        ('方程式新闻', 'EquationNews `api.eqn.news`', '事件', '发布时间', '文本'),
+    ]
+    body = ''.join('<tr><td>%s</td><td><code>%s</code></td><td>%s</td><td>%s</td><td>%s</td></tr>'
+                   % r for r in rows)
+    return ('<div class="tblwrap"><table><tr><th>字段</th><th>来源 / Series</th><th>频率</th>'
+            '<th>观测日含义</th><th>转换规则</th></tr>%s</table></div>' % body)
+
+
 def limits_block():
     return """
 <div class="limits">
@@ -1725,6 +1776,7 @@ def limits_block():
 
 <dt>7. RDE 是月更、NFCI 是周更，都滞后</dt>
 <dd>RDE 由纽约联储每月发布（xlsx），本页缓存 7 天；NFCI/ANFCI 每周更新、通常滞后一周。
+RDE 显著只提示「abundant → ample」的可能，不等于 scarce；且它是研究估计，非官方准备金充裕度判定。
 两者都是「确认层」：用来判断准备金是否真的开始稀缺、金融条件是否真的转松，不参与当天的灯。</dd>
 
 <dt>8. 没有真正的样本外验证</dt>
@@ -1804,7 +1856,7 @@ def freshness_block(series, m):
     def last_price(f):
         ks = [k for k in prices if prices[k].get(f) is not None]
         return max(ks) if ks else None
-    today = (datetime.now(timezone.utc) - timedelta(hours=5)).date()
+    today = datetime.strptime(_lm().et_today(), '%Y-%m-%d').date()
     rows = []
     def add(label, d, tol):
         if not d:

@@ -74,6 +74,40 @@ except Exception:                     # 极老的 Python/pytz 缺失时退回固
     ET = None
 
 
+def code_version():
+    """当前发布代码的 commit（优先级：环境变量 → liq-commit.txt → 往上找 .git）"""
+    import subprocess
+    env = os.environ.get('LIQ_COMMIT') or os.environ.get('GITHUB_SHA') or ''
+    if env:
+        return env[:7]
+    for base in (os.path.dirname(os.path.abspath(__file__)), DATA, os.getcwd()):
+        f = os.path.join(base, 'liq-commit.txt')
+        if os.path.exists(f):
+            try:
+                v = open(f, encoding='utf-8').read().strip()
+                if v:
+                    return v[:7]
+            except Exception:
+                pass
+    try:
+        out = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'],
+                             cwd=os.path.dirname(os.path.abspath(__file__)),
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() or 'unknown'
+    except Exception:
+        return 'unknown'
+
+
+def cfg_fingerprint(cfg):
+    """参与判灯的阈值排序后 sha1 前 8 位，用于页面溯源"""
+    import hashlib
+    import json as _json
+    keys = ('srf_stress_abs', 'spread_stress_bp', 'bills_purchase_wow',
+            'srf_window', 'diverge_gold_pct', 'diverge_ndx_pct')
+    payload = _json.dumps({k: cfg.get(k) for k in keys}, sort_keys=True)
+    return hashlib.sha1(payload.encode()).hexdigest()[:8]
+
+
 def et_today():
     """美国东部「今天」：有 zoneinfo 用 America/New_York（自动处理夏令时），否则退回 UTC-5"""
     if ET is not None:
@@ -1474,7 +1508,7 @@ def evaluate(series, cfg):
     if metrics.get('rde_sig'):
         rules.append({'id': 'RDE_TIGHT', 'level': 'warn',
                       'text': '准备金需求弹性 RDE %+.2f，95%% 区间 [%+.2f, %+.2f] 不含 0 —— '
-                              '准备金可能开始稀缺（这是比 3 万亿固定线更硬的判断）'
+                              '可能从「充裕(abundant)」转向「充足(ample)」（不等于已稀缺 scarce）'
                               % (metrics.get('rde') or 0, metrics.get('rde_lo') or 0,
                                  metrics.get('rde_hi') or 0),
                       'value': metrics.get('rde')})
@@ -1490,7 +1524,8 @@ def evaluate(series, cfg):
     _k20, _klow = metrics.get('kre_ret20'), metrics.get('kre_low_gap')
     if _k20 is not None and _k20 <= -8:
         rules.append({'id': 'KRE_STRESS', 'level': 'info',
-                      'text': '区域银行 ETF 20 日 %+.1f%%（KRE %.1f）%s——银行股在定价资金压力'
+                      'text': '区域银行 ETF 20 日 %+.1f%%（KRE %.1f）%s——银行风险偏好的市场代理'
+                              '（同时受地产、存款、盈利影响，非准备金压力直接度量）'
                               % (_k20, metrics.get('kre_px') or 0,
                                  '，且距 1 年低点仅 %+.1f%%' % _klow if (_klow is not None and _klow <= 2) else ''),
                       'value': _k20})
