@@ -29,6 +29,11 @@ pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:
 .howto{color:var(--dim);font-size:11px;line-height:1.8;margin:2px 0 16px;padding:6px 10px;
 background:rgba(139,148,158,.05);border-left:2px solid #30363d;border-radius:0 6px 6px 0}
 .howto b{color:#b9c3cf}
+.nav{font-size:11px;margin:8px 0 2px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.nav span{color:var(--dim)}
+.nav a{color:#58a6ff;text-decoration:none}
+.nav a:hover{text-decoration:underline}
+html{scroll-padding-top:12px}
 :root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--dim:#8b949e;
 --grn:#3fb950;--ylw:#d29922;--red:#f85149;--gry:#6e7681}
 *{box-sizing:border-box}
@@ -262,20 +267,23 @@ def chart(rows, threshold, unit_fmt=None, annotate_last=False):
     # 取整刻度：把峰值向上取到 1/2/5×10^n，再分 4 档，避免 417/313/208 这种怪刻度
     import math as _m
     def _nice(v):
+        """把刻度步长取成 1/2/2.5/5/10×10^n 里最小的 ≥ v 的那个（避免 104 亿被抬到 200 亿）"""
         if v <= 0:
             return 1.0
         e = 10 ** _m.floor(_m.log10(v))
         f = v / e
-        nf = 1 if f <= 1 else 2 if f <= 2 else 5 if f <= 5 else 10
-        return nf * e
-    step = _nice(raw / 4.0)
-    peak = step * 4
+        for nf in (1, 2, 2.5, 5, 10):
+            if f <= nf * 1.0000001:
+                return nf * e
+        return 10 * e
+    step = _nice(raw / 5.0)
+    peak = step * 5
     plot_h = HH - pad_b - 12
     bw = (W - pad_l - 8) / n
     parts = []
-    # y 轴刻度（0 / 1/4 / 1/2 / 3/4 / 峰值）
-    for k in range(5):
-        v = peak * k / 4
+    # y 轴刻度（0 到峰值，5 等分）
+    for k in range(6):
+        v = peak * k / 5
         y = HH - pad_b - (v / peak) * plot_h
         parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".55"/>'
                      % (pad_l, y, W - 8, y))
@@ -876,6 +884,27 @@ def render(series, state, cfg, result):
                yi(cfg['bills_purchase_wow'])))
 
     html = head + ''.join(body) + foot + '</div></body></html>'
+
+    # 章节 id + 顶部目录（长页面跳转用）
+    import re as _re
+    heads = []
+    def _add_id(m):
+        i = len(heads) + 1
+        heads.append((i, _re.sub(r'<[^>]+>', '', m.group(1))))
+        return '<h2 id="sec-%d">%s</h2>' % (i, m.group(1))
+    html = _re.sub(r'<h2>(.*?)</h2>', _add_id, html, flags=_re.S)
+    if heads:
+        def _short(t):
+            t = _re.sub(r'^[★\s]+', '', t)
+            t = _re.sub(r'^[一二三四五六七八九十]+、', '', t)
+            t = t.split('（')[0].split('：')[0]
+            return t.strip()[:10]
+        links = ''.join('<a href="#sec-%d">%s</a>' % (i, _short(t)) for i, t in heads)
+        nav = '<div class="nav"><span>跳到：</span>%s</div>' % links
+        j = html.find('</h1>')
+        k = html.find('</div>', j)
+        html = html[:k + 6] + nav + html[k + 6:]
+
     # 窄屏友好：表格各自横向滚动，不把整页撑宽
     html = html.replace('<table', '<div class="tblwrap"><table').replace('</table>', '</table></div>')
     return html
@@ -1531,7 +1560,7 @@ def limits_block():
 两周内同涨同跌很常见，「金先动」在日频数据上很难与噪音区分。</dd>
 
 <dt>4. 外部免费接口没有 SLA
-他的动作来自 fxtwitter（非官方免费接口，可能临时 500）和 equations 新闻的公开 REST；抓不到时页面沿用上次缓存，
+他的动作来自 fxtwitter（非官方免费接口，可能临时 500）和 方程式新闻（eqn.news）的公开 REST；抓不到时页面沿用上次缓存，
 并标明「更新于」。RMP 直观测取自纽约联储操作结果，但其中含到期再投资的滚动购买，必须与周度 SOMA 净增交叉验证。
 <br>
 5. 只回答「条件是否成立」，不预测价格</dt>
@@ -1553,8 +1582,8 @@ def method_block(cfg):
 黄金先动、风险资产后动。</p>
 <p><b>数据：</b>SRF 每日操作结果、SOFR/EFFR/OBFR、SOMA 持仓来自纽约联储 Markets Data API；
 IORB、准备金（WRESBAL）、TGA（WTREGEN）、RRP 来自 FRED。均为官方公开数据，无需密钥。</p>
-<p><b>方法：</b>把推理拆成 5 条触发规则（SRF、利差、持续挤压、买短债、逼宫线）
-+ 1 条背离信号 + 2 条提醒（FOMC 临近、红灯后金先动复核）+ 1 条背景规则（缓冲），每 2 小时跑一次，只在状态灯变化或
+<p><b>方法：</b>把推理拆成 6 条触发规则（SRF、利差、持续挤压、买短债、逼宫线、官方公告 RMP）
++ 1 条背离信号 + 3 条提醒（FOMC 临近、红灯后金先动复核、单笔 ≥100 亿大额购买）+ 1 条背景规则（缓冲），每 2 小时跑一次，只在状态灯变化或
 新规则出现时通知。数据层做过对账：按日汇总 SRF 操作金额，2026-12-01 得 34.010 十亿美元
 （340.1 亿）、近 12 个月峰值 2025-12-31 得 74.600 十亿美元（746.0 亿），与公开图表逐位一致。</p>
 <p><b>出处：</b>Arthur Hayes，2026-12-02：
@@ -1570,7 +1599,7 @@ AI 实验室需要恐慌来换救市 → 联储把网络/AI 风险纳入政策 �
 他抄底 BTC（~4.1 万）并加仓 ZEC，等联储口头承认 AI 风险就加码。
 <a href="https://cryptohayes.medium.com/fear-is-the-mind-killer-8f5ffca23147">原文</a>。</p>
 <p><b>阈值：</b>SRF 近 5 日峰值 ≥ %s；SOFR−IORB ≥ %.0fbp；准备金 &lt; %s 且 RRP &lt; %s；
-短债周增 ≥ %s；SRF 连续 %d 个交易日超线；纳指 ≤ 2026-03 低点 = 逼宫；
+短债周增 ≥ %s；<b>或官方公告的 RMP 计划 &gt; 0（红灯的另一条来源）</b>；SRF 连续 %d 个交易日超线；纳指 ≤ 2026-03 低点 = 逼宫；
 背离信号 = 金/币 20 日 ≥ +%.0f%% 且纳指 20 日 ≤ %.0f%%。</p>
 <p class="q">局限：周度数据是周三的周平均/时点值，月末当天的尖峰可能漏掉；SOFR 比 SRF 晚一个交易日发布；
 本页不预测价格，只回答「条件是否成立」。</p>
@@ -1614,8 +1643,8 @@ def freshness_block(series, m):
     add('BTC', last_price('btc'), 3)
     add('ZEC', last_price('zec'), 3)
     add('纳指100', last_price('ndx'), 3)
-    add('10Y 实际利率', last_price('real10'), 7)
-    add('美元指数', last_price('dxy'), 10)
+    add('10Y 实际利率', last_price('real10'), 5)
+    add('美元指数', last_price('dxy'), 7)
     sep = (series.get('sep') or {}).get('release')
     add('FOMC 点阵图', sep, 100)
     st = (series.get('statement') or {}).get('date')
