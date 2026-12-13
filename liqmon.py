@@ -121,6 +121,8 @@ UA = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 '
 UA_FRED = 'curl/8.7.1'
 # 雅虎对「带完整 Chrome 标识」的 UA 会 429，用这个短 UA 反而稳定（2026-12-14 实测）
 UA_YAHOO = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
+# fxtwitter 对完整 Chrome UA 会 500，短 UA 稳定（2026-12-14 实测）
+UA_TW = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
 TZ = timezone(timedelta(hours=8))
 
 DEFAULTS = {
@@ -784,7 +786,7 @@ def fetch_hayes_positions():
     posts = []
     for attempt in range(3):          # fxtwitter 偶发 500，多试几次
         try:
-            d = json.loads(http_get(u, timeout=20, retries=2).decode('utf-8', 'replace'))
+            d = json.loads(http_get(u, timeout=20, retries=2, ua=UA_TW).decode('utf-8', 'replace'))
             posts = d.get('results') or []
             if posts:
                 break
@@ -817,8 +819,9 @@ def fetch_hayes_activity():
         return {'items': prev['items'], 'updated': prev.get('updated')}
     """Hayes 本人 X + Lookonchain 链上追踪：他的买入/加仓动作（0 key，走 fxtwitter）"""
     def tw(acct):
-        u = 'https://api.fxtwitter.com/2/profile/%s/statuses' % acct
-        d = json.loads(http_get(u, timeout=20, retries=1).decode('utf-8', 'replace'))
+        # 不带 count 参数时 fxtwitter 偶发 500/404；带 count=50 稳定（2026-12-14 实测）
+        u = 'https://api.fxtwitter.com/2/profile/%s/statuses?count=50' % acct
+        d = json.loads(http_get(u, timeout=25, retries=2, ua=UA_TW).decode('utf-8', 'replace'))
         return d.get('results') or []
 
     def bj(ts):
