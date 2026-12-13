@@ -26,6 +26,9 @@ font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:6p
 pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:0 6px 20px rgba(0,0,0,.55)}
 @media print{.tipbox{display:none!important}}
 .bad{color:#d29922}
+.howto{color:var(--dim);font-size:11px;line-height:1.8;margin:2px 0 16px;padding:6px 10px;
+background:rgba(139,148,158,.05);border-left:2px solid #30363d;border-radius:0 6px 6px 0}
+.howto b{color:#b9c3cf}
 :root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--dim:#8b949e;
 --grn:#3fb950;--ylw:#d29922;--red:#f85149;--gry:#6e7681}
 *{box-sizing:border-box}
@@ -151,6 +154,11 @@ TIP_JS = '''<script>
 def _tip(text):
     """悬停提示：data-tip 属性（原生 title 在打印/长文本上不好用，这里用自绘 tooltip）"""
     return ' data-tip="%s"' % H.escape(text).replace('"', '&quot;')
+
+
+def howto(text):
+    """图表/表格下面的小字号「怎么读」"""
+    return '<div class="howto">怎么读：%s</div>' % text
 
 
 def pct(v):
@@ -758,13 +766,22 @@ def render(series, state, cfg, result):
         lag_txt = '（SRF 距今天 %d 天%s）' % (_age, '，周末无操作属正常' if _age <= 3 else '')
     head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送 %s</div>'
              % (H.escape(str(result.get('data_date') or '—')), now, lag_txt)) + stale
+    head += ('<div class="howto" style="margin:10px 0 0">新手阅读顺序：'
+             '<b>结论</b>（一句话现状）→ <b>海耶斯窗口</b>（他要等的 5 个条件）→ '
+             '<b>二、资金面图</b>（每张图下面都有「怎么读」小字）→ '
+             '<b>七、看不懂？三分钟看完</b>（完整科普 + 缩写小抄）。'
+             '看不懂英文缩写随时去「缩写小抄」查。</div>')
     if m.get('offline'):
         head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
     body = [fomc_top(series, m, cfg, light), summary_block(result, cfg),
             hayes_window(series, m, cfg),
-            '<h2>一、当前状态</h2>', cards, fresh_html, asset_cards,
+            '<h2>一、当前状态</h2>', cards,
+            howto('这四张是资金面的「体温计」：<b>SRF</b> 看有没有人抢着借钱；'
+                  '<b>SOFR−IORB</b> 看借钱比存钱贵多少；<b>短债周增</b> 看联储有没有在买债；'
+                  '<b>准备金 / RRP</b> 看系统里还剩多少缓冲（缓冲见底不判灯，只当背景）。'
+                  '每张卡下面的小字就是它的判读线。'), fresh_html, asset_cards,
             '<div class="note">黄金、BTC 与纳指是<b>确认层</b>，不参与判灯：红灯后看金 20 日是否跑在币前面'
             '（海耶斯：真到那一步，金先动）；平时看金/币是否跑在纳指前面（背离信号，绿色标签）。'
             '这里只提供证据，不下结论。</div>',
@@ -773,13 +790,27 @@ def render(series, state, cfg, result):
             '<span style="color:#58a6ff">■</span> BTC　'
             '<span style="color:#8b949e">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
             asset_chart,
+            howto('三条线都换算成「120 天前 = 100」的指数，所以比的是<b>涨跌幅</b>不是价格。'
+                  '线越靠上涨得越多；看右端三条线分不分家，就知道「金先动、币跟上、股票最后」有没有在发生。'
+                  '鼠标悬停能看到任意一天三条线的具体数值。'),
             '<h2>二、资金面图</h2>',
             '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
+            howto('每根柱子 = 那天银行从美联储「应急窗口」借了多少钱。柱子突然变高（尤其橙色的）'
+                  '说明市场一时借不到钱、只能找联储；随后回落，说明只是过桥救急，不是放水。'
+                  '悬停能看到那天的具体金额。'),
             '<h3 class="cap">RMP 官方计划 · 每个操作周期（蓝=再投资/到期续买，橙=新增 RMP；'
             '灰横线=该期 RMP 为 0；最右为 12/14 起的新周期）</h3>', rmp_plan_chart,
+            howto('蓝柱 = 到期再投资（旧债到期再买，<b>不增加</b>资产负债表）；橙柱 = <b>新增</b> RMP 购买'
+                  '（这才是扩表/放水）。每根柱子上方的数字是新增金额；灰「0」= 那个周期暂停。'
+                  '一眼要看的是：橙柱有没有亮起来、亮多大。'),
             '<h3 class="cap">已执行短债购买（结果口径，含到期再投资；蓝柱=日常滚动，'
             '橙柱=单笔 ≥100 亿）</h3>', rmp_chart,
+            howto('每根柱 = 纽约联储<b>实际成交</b>的一笔短债购买（比计划晚一个周期）。'
+                  '日常 17–36 亿的多是到期续买；柱高越过橙色 100 亿线，才可能是真正的新增购买。'),
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
+            howto('SOFR ≈ 市场拿国债抵押借钱的利息；IORB ≈ 把钱存在美联储能拿的利息。'
+                  '差价越大，说明市场越缺钱、有人愿意出高价借。<b>虚线 10bp 是警戒线</b>；'
+                  '线在 0 附近打转说明资金面平静。'),
             '<h3 class="cap">近 90 个交易日状态带（每天一列，<b>只用 SRF 峰值与利差回算</b>，不含买债/逼宫，所以历史颜色 ≠ 当天灯）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
             '<div class="note">先看这四条，再看数字：① SRF 每天两场（美东 8:15 / 13:30），'
@@ -788,25 +819,44 @@ def render(series, state, cfg, result):
             '没有 SOFR 和利差——是发布节奏，不是缺数据（周五的 SOFR 要等下周一）。'
             '③ 周末没有 SRF 操作，表里就没有周六周日的行。④ 黄色 = 超过 200 亿挤压线。%s</div>' % tail,
             daily_tables,
+            howto('一行 = 一个交易日。<b>SRF</b>：当天从联储应急窗口借了多少；'
+                  '<b>SOFR / IORB</b>：隔夜利率（SOFR 晚一个交易日发布，所以最新一行常是空的）；'
+                  '<b>利差</b>：SOFR − IORB，正数说明市场比存美联储贵；'
+                  '<b>RRP</b>：货币基金停在美联储的闲钱，越低说明缓冲越少。橙色数字 = 超过挤压线。'),
 
             '<h2>四、周度（H.4.1 / SOMA）</h2>',
             '<h3 class="cap">准备金与 TGA（近 36 周）　'
             '<span style="color:#d29922">■</span> 准备金（左轴）　'
             '<span style="color:#58a6ff">■</span> TGA（右轴）</h3>', week_line,
             '<h3 class="cap">SOMA 短债周增（单位亿，虚线=150 亿触发线，与判灯同口径折算）</h3>', bills_chart,
+            howto('两张图都是<b>周频</b>：准备金/TGA 看系统里的钱和财政部账户（钱进 TGA 就是从银行抽水），'
+                  '短债周增看联储手上短债一周多了多少（≥150 亿才算「在买」）。'
+                  '它们每周四随 H.4.1 才更新，所以比日度数据慢。悬停看每周具体值。'),
             '<table><tr><th>截至日</th><th>准备金</th><th>TGA</th><th>bills</th>'
             '<th>SOMA 总量</th><th>短债周增</th></tr>%s</table>' % ''.join(wrows),
             '<div class="note">注：准备金与 TGA 来自 H.4.1，是<b>截至周三那一周的周平均值</b>（不是时点值）；'
             'bills 来自 SOMA 持仓，是<b>时点值</b>（通常周三，节假日会平移，如 11-10 是周二）。'
             '「短债周增」与判灯同口径：按间隔周数折算成每周。月末/季末当天的尖峰可能被平均掉'
             '或不在快照里；周增还含到期与再投资，近似买入量但不完全等价。</div>',
+            howto('一行 = 一周（周三统计）。<b>准备金</b>=银行存在美联储的现金（周均）；'
+                  '<b>TGA</b>=财政部在美联储的账户；<b>bills</b>=联储持有的短期国债存量；'
+                  '<b>短债周增</b>=存量的一周变化（含到期再买，近似购买量）。'
+                  '领先/滞后关系：准备金降 + TGA 升 = 钱被抽走。'),
             '<h2>五、规则</h2>', rules_html,
+            howto('每条规则前面的标签：<b>已触发</b>=真的发生了（红灯）；<b>警示</b>=接近条件（黄灯）；'
+                  '<b>信号</b>=参考性买点提示（不改灯）；<b>背景</b>=长期状态，只作背景不做判灯。'),
             '<h2>六、最近触发记录（显示最近 15 条，共 %d 条）</h2><ul class="rules">%s</ul>'
             % (len([k for k in fired]), frows),
+            howto('按时间倒序记录每次规则被触发的时间，用来回看「那天发生了什么」。'
+                  '同一条规则反复出现，说明它一直在阈值附近抖动。'),
             '<h2>七、看不懂？三分钟看完</h2>', help_block(m, cfg),
             '<h2>八、怎么用</h2>', usage_block(m, cfg),
             '<h2>九、数据源健康</h2>', health_block(m, state, result),
-            '<div class="help"><h3 class="cap">数据时效表（每个来源各自的最新日期）</h3>%s</div>' % freshness_block(series, m),
+            '<div class="help"><h3 class="cap">数据时效表（每个来源各自的最新日期）</h3>%s%s</div>'
+            % (freshness_block(series, m),
+               howto('每个数据源有各自的发布节奏：SRF/SOFR 是日频、H.4.1 是周频、'
+                     'FOMC 点阵图一年只有 4 次。落后天数是相对今天算的——周频/公告制来源落后几天属正常，'
+                     '标黄只是提示「这个数字不是今天的」。')),
             '<h2>十、已知局限（这些不是 bug，是数据和方法本身的边界）</h2>', limits_block(),
             '<h2>十一、方法与出处</h2>', method_block(cfg)]
 
@@ -1107,6 +1157,12 @@ def fomc_top(series, m, cfg, light=None):
 <p class="q">点阵来源：美联储官方 SEP（%s）%s。共 <b>19 位参与者</b>（7 位理事 + 12 位地区联储主席），
 图上能识别 %d 个点（有重叠）。<b>为什么 19 个点、投票却是 12 票？</b>因为只有 12 人有投票权：
 7 位理事 + 纽约联储主席（常任）+ 4 位轮值的地区联储主席；其余 7 位主席也参加预测、但不投票。</p>
+<div class="howto">怎么读：<b>横轴是年份，纵轴是利率</b>。每一列里每个点 = 一位委员对「那年年底利率」的预测；
+点越高 = 他认为利率越高。橙色虚线 = 现在的利率；<b>蓝点</b>=与当前持平、<b>红点</b>=比当前高（想加）、
+<b>绿点</b>=比当前低（想降）。每列下方的「中位」是这些点的中位数，括号里是点阵图的原始值。
+鼠标悬停任意一点能看到那位委员的具体预测。</div>
+<div class="howto">下面这张表是图的数字版：<b>点阵中位</b>=委员预测的中位数；
+<b>较上次 SEP</b>=与 9 月那版的差（+0.5 = 上修 0.5 个百分点，更鹰派）。</div>
 %s
 %s
 </div>""" % (
@@ -1187,6 +1243,8 @@ def hayes_window(series, m, cfg):
         # 海耶斯窗口里直接放一张小图：再投资 vs 新增 RMP（这个周期与历史对比）
         rmp_html += rmp_stacked(((series.get('rmp_sched') or {}).get('periods') or []),
                                 W=760, HH=170, small=True)
+        rmp_html += howto('蓝柱 = 到期再投资（不扩表）；橙柱 = <b>新增</b> RMP（扩表/放水）；'
+                          '灰「0」= 该周期暂停。2026-08 到 11 连续 4 期归零，12/14 起重新亮起 100 亿。')
     if tsy7 is not None:
         rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
                      '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
