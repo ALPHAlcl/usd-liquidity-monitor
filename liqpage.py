@@ -813,7 +813,8 @@ def render(series, state, cfg, result):
              % (H.escape(str(result.get('data_date') or '—')), now, lag_txt,
                 ('　·　关键数据最旧到 <b>%s</b>' % H.escape(_oldest)) if _oldest else '')) + stale
     head += ('<div class="howto" style="margin:10px 0 0">新手阅读顺序：'
-             '<b>结论</b>（一句话现状）→ <b>海耶斯窗口</b>（他要等的 5 个条件）→ '
+             '<b>结论</b>（一句话现状）→ <b>一、当前状态</b>（七个数一眼看完）→ '
+             '<b>海耶斯窗口</b>（他要等的 5 个条件 + 他的动作）→ '
              '<b>二、资金面图</b>（每张图下面都有「怎么读」小字）→ '
              '<b>七、看不懂？三分钟看完</b>（完整科普 + 缩写小抄）。'
              '看不懂英文缩写随时去「缩写小抄」查。</div>')
@@ -821,8 +822,7 @@ def render(series, state, cfg, result):
         head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
-    body = [fomc_top(series, m, cfg, light), summary_block(result, cfg),
-            hayes_window(series, m, cfg),
+    body = [summary_block(result, cfg),
             '<h2>一、当前状态</h2>', cards,
             howto('这七张是资金面的「体温计」：<b>SRF</b> 看有没有人抢着借钱；'
                   '<b>SOFR−IORB</b> 看借钱比存钱贵多少；<b>短债周增</b> 看联储有没有在买债；'
@@ -853,11 +853,16 @@ def render(series, state, cfg, result):
                   '三条线都换算成「120 天前 = 100」的指数，所以比的是<b>涨跌幅</b>不是价格。'
                   '线越靠上涨得越多；看右端三条线分不分家，就知道「金先动、币跟上、股票最后」有没有在发生。'
                   '鼠标悬停能看到任意一天三条线的具体数值。'),
+            hayes_window(series, m, cfg),
             '<h2>二、资金面图</h2>',
             '<h3 class="cap">SRF 每日用量（近 60 个交易日，橙柱=超 200 亿挤压线，看「飙起来→回落」的过程）</h3>', svg,
             howto('每根柱子 = 那天银行从美联储「应急窗口」借了多少钱。柱子突然变高（尤其橙色的）'
                   '说明市场一时借不到钱、只能找联储；随后回落，说明只是过桥救急，不是放水。'
                   '悬停能看到那天的具体金额。'),
+            '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
+            howto('SOFR ≈ 市场拿国债抵押借钱的利息；IORB ≈ 把钱存在美联储能拿的利息。'
+                  '差价越大，说明市场越缺钱、有人愿意出高价借。<b>虚线 10bp 是警戒线</b>；'
+                  '线在 0 附近打转说明资金面平静。'),
             '<h3 class="cap">RMP 官方计划 · 每个操作周期（蓝=再投资/到期续买，橙=新增 RMP；'
             '灰横线=该期 RMP 为 0；最右为 12/14 起的新周期）</h3>', rmp_plan_chart,
             howto('蓝柱 = 到期再投资（旧债到期再买，<b>不增加</b>资产负债表）；橙柱 = <b>新增</b> RMP 购买'
@@ -867,10 +872,6 @@ def render(series, state, cfg, result):
             '橙柱=单笔 ≥100 亿）</h3>', rmp_chart,
             howto('每根柱 = 纽约联储<b>实际成交</b>的一笔短债购买（比计划晚一个周期）。'
                   '日常 17–36 亿的多是到期续买；柱高越过橙色 100 亿线，才可能是真正的新增购买。'),
-            '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
-            howto('SOFR ≈ 市场拿国债抵押借钱的利息；IORB ≈ 把钱存在美联储能拿的利息。'
-                  '差价越大，说明市场越缺钱、有人愿意出高价借。<b>虚线 10bp 是警戒线</b>；'
-                  '线在 0 附近打转说明资金面平静。'),
             '<h3 class="cap">近 90 个交易日状态带（每天一列，<b>只用 SRF 峰值与利差回算</b>，不含买债/逼宫，所以历史颜色 ≠ 当天灯）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
             '<div class="note">先看这四条，再看数字：① SRF 每天两场（美东 8:15 / 13:30），'
@@ -902,6 +903,7 @@ def render(series, state, cfg, result):
                   '<b>TGA</b>=财政部在美联储的账户；<b>bills</b>=联储持有的短期国债存量；'
                   '<b>短债周增</b>=存量的一周变化（含到期再买，近似购买量）。'
                   '领先/滞后关系：准备金降 + TGA 升 = 钱被抽走。'),
+            fomc_top(series, m, cfg, light),
             '<h2>五、规则</h2>', rules_html,
             howto('每条规则前面的标签：<b>已触发</b>=真的发生了（红灯）；<b>警示</b>=接近条件（黄灯）；'
                   '<b>信号</b>=参考性买点提示（不改灯）；<b>背景</b>=长期状态，只作背景不做判灯。'),
