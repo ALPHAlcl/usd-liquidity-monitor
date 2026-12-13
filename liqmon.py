@@ -984,6 +984,8 @@ def evaluate(series, cfg):
                                   and (daily[today].get('srf_ops') or 0) < 2)
     metrics['srf_stale'] = srf_stale
     metrics['srf_age'] = srf_age
+    metrics['statement'] = series.get('statement') or {}
+    metrics['sep'] = series.get('sep') or {}
 
     # 近一年 SRF 分位（只用有操作的交易日）
     hist = [daily[d]['srf'] for d in days[-260:] if daily[d].get('srf') is not None]
