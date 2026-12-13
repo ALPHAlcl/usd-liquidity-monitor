@@ -17,6 +17,7 @@ RULE_NAMES = {
     'FOMC_WATCH': 'FOMC 决议临近',
     'RMP_OPS': 'RMP 直观测（大额购买）',
     'RMP_RESTART': '官方公告 RMP 重启',
+    'LEAD_CONFIRM': '金先动复核',
 }
 
 CSS = """
@@ -24,6 +25,7 @@ CSS = """
 font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:6px 9px;border-radius:6px;
 pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:0 6px 20px rgba(0,0,0,.55)}
 @media print{.tipbox{display:none!important}}
+.bad{color:#d29922}
 :root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--tx:#e6edf3;--dim:#8b949e;
 --grn:#3fb950;--ylw:#d29922;--red:#f85149;--gry:#6e7681}
 *{box-sizing:border-box}
@@ -248,7 +250,18 @@ def chart(rows, threshold, unit_fmt=None, annotate_last=False):
     fmt = unit_fmt or (lambda v: yi(v))
     W, HH, pad_l, pad_b = 900, 210, 52, 34
     n = len(rows)
-    peak = max([v for _, v in rows] + [threshold * 1.15]) or 1.0
+    raw = max([v for _, v in rows] + [threshold * 1.15]) or 1.0
+    # 取整刻度：把峰值向上取到 1/2/5×10^n，再分 4 档，避免 417/313/208 这种怪刻度
+    import math as _m
+    def _nice(v):
+        if v <= 0:
+            return 1.0
+        e = 10 ** _m.floor(_m.log10(v))
+        f = v / e
+        nf = 1 if f <= 1 else 2 if f <= 2 else 5 if f <= 5 else 10
+        return nf * e
+    step = _nice(raw / 4.0)
+    peak = step * 4
     plot_h = HH - pad_b - 12
     bw = (W - pad_l - 8) / n
     parts = []
@@ -463,12 +476,16 @@ def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
                      % (4 + len(cells) * 10, 8.0, c,
                         _tip('%s\nSRF %.1f 亿 · 利差 %s\n状态：%s' % (d, srf / 1e8, sp_txt, state))))
     W = max(900, len(cells) * 10 + 12)
-    leg = ('<text x="12" y="44" font-size="9" fill="#8b949e">'
+    d0, d1 = (days[0], days[-1]) if days else ('', '')
+    leg = ('<text x="12" y="60" font-size="9" fill="#8b949e">%s</text>'
+           '<text x="%d" y="60" font-size="9" fill="#8b949e" text-anchor="end">%s</text>'
+           % (d0, W - 6, d1))
+    leg += ('<text x="12" y="44" font-size="9" fill="#8b949e">'
            '<tspan fill="#2d6a9f">■</tspan> 平静　'
            '<tspan fill="#d29922">■</tspan> SRF/利差告警　'
            '<tspan fill="#f85149">■</tspan> 双重告警　'
            '（每天一列，近 %d 个交易日，按数据回算）</text>' % len(days))
-    return '<svg viewBox="0 0 %d 46">%s%s</svg>' % (W, ''.join(cells), leg)
+    return '<svg viewBox="0 0 %d 66">%s%s</svg>' % (W, ''.join(cells), leg)
 
 
 
@@ -660,11 +677,27 @@ def render(series, state, cfg, result):
                '%.2f%%' % r['iorb'] if r.get('iorb') is not None else '—',
                bp(sp), yi(r.get('rrp'))))
 
+    # 先把「同一周被拆成两行」的合并（H.4.1 周三 vs SOMA 时点值可能错开一两天）
+    merged = []
+    for d in wkeys[-10:]:
+        rec = dict(weekly[d])
+        if merged:
+            pd_, prec = merged[-1]
+            try:
+                gap = (datetime.strptime(d, '%Y-%m-%d') - datetime.strptime(pd_, '%Y-%m-%d')).days
+            except ValueError:
+                gap = 99
+            if 0 < gap <= 4:
+                # 互补字段合并：准备金/TGA 与 bills/SOMA 在相邻两天
+                prec.update({k: v for k, v in rec.items() if v is not None})
+                continue
+        merged.append((d, rec))
+
     prev_bills = None
     prev_bills_day = None
     wrows = []
-    for d in wkeys[-10:]:
-        w = weekly[d]
+    for d, w in merged:
+        b = w.get('bills')
         b = w.get('bills')
         delta = None
         if b is not None and prev_bills is not None:
@@ -719,8 +752,12 @@ def render(series, state, cfg, result):
                          % (H.escape(ref), gap))
         except ValueError:
             pass
-    head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送</div>'
-             % (H.escape(str(result.get('data_date') or '—')), now)) + stale
+    lag_txt = ''
+    _age = m.get('srf_age')
+    if _age is not None and _age >= 2:
+        lag_txt = '（SRF 距今天 %d 天%s）' % (_age, '，周末无操作属正常' if _age <= 3 else '')
+    head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送 %s</div>'
+             % (H.escape(str(result.get('data_date') or '—')), now, lag_txt)) + stale
     if m.get('offline'):
         head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
@@ -971,16 +1008,23 @@ def fomc_top(series, m, cfg, light=None):
                         ('%.2f–%.2f%%' % (rng[0], rng[1])) if rng[0] else '—',
                         H.escape(st.get('vote') or '—')))
     # ①.5 救市条件体检（Hayes 原文：bailout = no further rate hikes + resumption of RMP）
-    if st and m.get('bills_wow') is not None:
+    if st:
         acted = st.get('action') or ''
         hike = acted == '加息'
-        buy = m['bills_wow'] >= cfg['bills_purchase_wow']
+        per = m.get('rmp_period') or {}
+        if per.get('rmp'):
+            buy, buy_txt = True, ('纽约联储公告 %s—%s 计划新增 RMP %.0f 亿美元'
+                                  % (per.get('start'), per.get('end'), (per.get('rmp') or 0) * 10))
+        elif m.get('bills_wow') is not None:
+            buy = m['bills_wow'] >= cfg['bills_purchase_wow']
+            buy_txt = '短债周增 %s，触发线 %s' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))
+        else:
+            buy, buy_txt = None, '数据不足'
         steps.append('救市条件体检（他原文的定义：<b>不再加息 + 恢复买债</b>）：'
-                     '① 不再加息 %s（最近一次是%s）；② 恢复买债 %s（短债周增 %s，触发线 %s）→ '
-                     '<b>%s</b>。'
+                     '① 不再加息 %s（最近一次是%s）；② 恢复买债 %s（%s）→ <b>%s</b>。'
                      % ('✗' if hike else '✓', acted or '—',
-                        '✓' if buy else '✗', syi(m['bills_wow']), yi(cfg['bills_purchase_wow']),
-                        '底部条件还不成立' if (hike or not buy) else '两条都满足了'))
+                        '✓' if buy else ('✗' if buy is False else '?'), H.escape(buy_txt),
+                        '两条都满足了' if (not hike and buy) else '底部条件还不成立'))
     # ② 点阵 vs 当前：隐含还要动多少
     if cur_mid is not None and med.get('2026') is not None and med.get('2027') is not None:
         d26 = bp(med['2026'], cur_mid)
@@ -1307,8 +1351,15 @@ def help_block(m, cfg):
         sched = ('12 月 FOMC %d 天后开（北京 12/10 凌晨 3 点出决议），市场赌 +25bp 加息。'
                  '他的剧本：先加息 → 股市逼宫 → 明年放水。<b>先苦后甜</b>，苦的阶段黄灯还会加深。' % fd)
     else:
-        sched = ('12 月 FOMC 已开完。接下来盯每个周四的 H.4.1：联储有没有真的开始买短债。'
-                 '他的剧本后半段：先加息 → 股市逼宫 → 明年放水。')
+        per = m.get('rmp_period') or {}
+        if per.get('rmp'):
+            sched = ('12 月 FOMC 已开完（加息 25bp 至 4.00–4.25%%）；<b>12/11 纽约联储已公告 RMP 重启</b>'
+                     '（%s—%s 新增约 %.0f 亿美元，上期为 0）。接下来盯：每个周四 H.4.1 的短债净增'
+                     '（确认执行）、以及 2027 年是否还要加息（点阵中位 4.6%%）。'
+                     % (per.get('start'), per.get('end'), (per.get('rmp') or 0) * 10))
+        else:
+            sched = ('12 月 FOMC 已开完。接下来盯每个周四的 H.4.1：联储有没有真的开始买短债。'
+                     '他的剧本后半段：先加息 → 股市逼宫 → 明年放水。')
 
     return """
 <div class="help">
@@ -1387,7 +1438,8 @@ def usage_block(m, cfg):
 <p><b>数据几点更新：</b>SRF 每晚北京 21:30 左右出（夏令时 20:30）；SOFR 第二天早上出；
 准备金 / TGA / 短债每周四出。脚本每 2 小时拉一次，页面每 5 分钟跳一次，所以最坏等 2 小时多一点。</p>
 <p><b>什么时候会响：</b>只有状态灯变了、或者冒出一条新规则时才弹通知。平时一声不响；响了=有事。</p>
-<p><b>想调松紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的项。下面就是当前默认值，
+<p><b>想调松紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的项（可改的键见
+<code>liqmon.py</code> 里的 <code>DEFAULTS</code>，不止下面三个）。下面是最常用的几个，
 单位是美元 / bp，改完下一轮自动生效：</p>
 <pre style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;overflow:auto">{
   "srf_stress_abs": 20000000000,
