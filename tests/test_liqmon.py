@@ -533,6 +533,28 @@ class TestKre(unittest.TestCase):
         self.assertIn('距 1 年低点', html)
 
 
+class TestHayesPositions(unittest.TestCase):
+    def test_parse_posts(self):
+        posts = [
+            {'text': 'Arthur Hayes (@CryptoHayes) bought more $UNI and $ENA! Over the past week, '
+                     'he has bought a total of: 17,038 $HYPE ($1M) at $59.17 10.52M $ENA ($1.1M) '
+                     'at $0.105 133,429 $UNI ($506K) at $3.79 '
+                     'https://arkm.com/explorer/address/0xaE0316843710672EBC7452635010f96C8D08214D',
+             'created_at': 'Sun Dec 13 03:49:51 +0000 2026',
+             'url': 'https://x.com/lookonchain/status/1'},
+            {'text': 'Arthur Hayes bought another 8,432 $HYPE ($504K), 67,204 $UNI ($253K), '
+                     'and 2.62M $ENA ($253K).',
+             'created_at': 'Sat Dec 12 00:59:02 +0000 2026',
+             'url': 'https://x.com/lookonchain/status/2'},
+        ]
+        ops, weekly, addrs = liqmon.parse_hayes_posts(posts)
+        self.assertAlmostEqual(weekly['ENA'], 1.1e6)
+        self.assertAlmostEqual(weekly['UNI'], 506_000)
+        self.assertEqual(len(addrs), 1)
+        self.assertTrue(all(o['dir'] == 'buy' for o in ops))
+        self.assertTrue(any(o['sym'] == 'HYPE' for o in ops))
+
+
 class TestDotPlot(unittest.TestCase):
     def test_svg_renders_dots(self):
         dots = {'2026': {'counts': {'4.125': 18}, 'n': 18, 'median': 4.125},

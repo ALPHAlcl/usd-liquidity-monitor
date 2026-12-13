@@ -1270,6 +1270,44 @@ def hayes_window(series, m, cfg):
                     '自动筛「买入/加仓/翻倍」类）%s</p><ul class="rules">%s</ul>'
                     % (('（更新于 %s）' % H.escape(hay_updated)) if hay_updated else '', hrows))
 
+    # 他的持仓 / 近期买入（链上，6 小时更新）
+    pos = series.get('hayes_pos') or {}
+    pos_html = ''
+    if pos.get('updated'):
+        _bal = pos.get('balances') or {}
+        _wk = pos.get('weekly') or {}
+        _rows = []
+        for sym in ('UNI', 'ENA', 'HYPE', 'ZEC'):
+            b = _bal.get(sym)
+            w = _wk.get(sym)
+            if b is None and w is None:
+                continue
+            _rows.append('<tr><td>%s</td><td>%s</td><td>%s</td></tr>'
+                         % (sym,
+                            ('%s 枚' % ('{:,.0f}'.format(b))) if b is not None else '—',
+                            ('$%s' % ('{:,.0f}'.format(w))) if w is not None else '—'))
+        _ops = ''.join('<li>%s <b>%s</b> %s %s</li>'
+                       % (H.escape(o.get('day', '')), H.escape(o.get('sym', '')),
+                          ('买入' if o.get('dir') == 'buy' else '卖出'),
+                          ('<a href="%s">$%s</a>' % (H.escape(o['url']), '{:,.0f}'.format(o['usd']))
+                           if o.get('url') else '$%s' % '{:,.0f}'.format(o['usd'])))
+                       for o in (pos.get('ops') or [])[:4])
+        _addr = (pos.get('addresses') or ['—'])[0]
+        pos_html = ('<p style="margin-top:10px"><b>他的持仓 / 近期买入（链上，6 小时更新）</b>'
+                    '　<span style="color:#8b949e">地址 %s…%s</span></p>'
+                    '<div class="tblwrap"><table><tr><th>代币</th><th>链上余额</th>'
+                    '<th>近 7 天买入（Lookonchain 汇总）</th></tr>%s</table></div>'
+                    '<ul class="rules">%s</ul>'
+                    '<p class="q" style="color:#8b949e">口径：UNI/ENA 余额直接读以太坊链上（公共 RPC）；'
+                    'HYPE/ZEC 等非 ERC-20 只能靠 Lookonchain 的新闻口径，不是完整持仓。'
+                    '只覆盖它追踪到的地址，不代表他的全部资产。</p>'
+                    % (H.escape(_addr[:6]), H.escape(_addr[-4:]), ''.join(_rows), _ops or '<li>暂无</li>'))
+    if pos_html:
+        if hay_html:
+            hay_html += pos_html
+        else:
+            hay_html = pos_html
+
     tsy7 = m.get('tsy_7d_amt')
     tsy_n = m.get('tsy_7d_n') or 0
     last = m.get('tsy_last') or {}

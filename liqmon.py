@@ -534,6 +534,10 @@ def ret_over(prices, field, n=20):
 # ---------------------------------------------------------------- 点阵图 / 新闻面
 
 HAYES_FILE = os.path.join(DATA, 'liq-hayes.json')
+HAYES_POS_FILE = os.path.join(DATA, 'liq-hayes-pos.json')
+RPC_ETH = 'https://ethereum-rpc.publicnode.com'
+TOKENS_ETH = {'UNI': '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984',
+              'ENA': '0x57e114B691Db790C35207b2e685D4A43181e6061'}
 TSY_FILE = os.path.join(DATA, 'liq-tsy.json')
 RMP_SCHED_FILE = os.path.join(DATA, 'liq-rmp-sched.json')
 RMP_PAGE = ('https://www.newyorkfed.org/markets/domestic-market-operations/'
@@ -599,6 +603,97 @@ def fetch_rmp_schedule():
             'source': RMP_PAGE}
     write_json_atomic(RMP_SCHED_FILE, data)
     _cache_mark('rmp_sched')
+    return data
+
+
+def rpc_eth_call(method, params):
+    """以太坊公共 RPC（免 key）"""
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+    req = urllib.request.Request(RPC_ETH, data=body,
+                                 headers={'Content-Type': 'application/json', 'User-Agent': UA})
+    d = json.loads(urllib.request.urlopen(req, timeout=25).read())
+    return d.get('result')
+
+
+def erc20_balance(token, addr):
+    data = '0x70a08231' + addr[2:].lower().rjust(64, '0')
+    r = rpc_eth_call('eth_call', [{'to': token, 'data': data}, 'latest'])
+    return int(r, 16) / 1e18 if r else None
+
+
+HAYES_PAIRS = re.compile(r'\$([A-Za-z0-9]+)\s*\(\$([\d.,]+)\s*([KM]?)\)')
+HAYES_ADDR = re.compile(r'0x[a-fA-F0-9]{40}')
+
+
+def parse_hayes_posts(posts):
+    """从 Lookonchain 的 Hayes 帖子里解析：买入/卖出明细 + 「过去一周汇总」+ 地址"""
+    ops, weekly, addrs = [], {}, []
+    for p in posts:
+        txt = (p.get('text') or '')
+        if 'Hayes' not in txt:
+            continue
+        for a in HAYES_ADDR.findall(txt):
+            if a.lower() not in [x.lower() for x in addrs]:
+                addrs.append(a)
+        direction = 'sell' if re.search(r'\bsold\b', txt, re.I) else 'buy'
+        summary = bool(re.search(r'past week|over the past', txt, re.I))
+        try:
+            ts = parsedate_to_datetime(p.get('created_at') or '')
+            day = ts.astimezone(TZ).strftime('%m-%d')
+        except Exception:
+            day = (p.get('created_at') or '')[:10]
+        for sym, usd, unit in HAYES_PAIRS.findall(txt):
+            try:
+                v = float(usd.replace(',', '')) * {'K': 1e3, 'M': 1e6}.get(unit, 1)
+            except ValueError:
+                continue
+            sym = sym.upper()
+            if summary:
+                weekly[sym] = max(weekly.get(sym, 0), v)   # 汇总口径取最近一条，避免重复累加
+            else:
+                ops.append({'day': day, 'sym': sym, 'usd': v, 'dir': direction,
+                            'url': p.get('url') or ''})
+    ops.sort(key=lambda x: x['day'], reverse=True)
+    return ops[:8], weekly, addrs
+
+
+def fetch_hayes_positions():
+    """他的链上持仓 + 近期买入（慢更：6 小时缓存）
+
+    - 余额：直接读以太坊 UNI/ENA 的 balanceOf（公共 RPC，免 key）
+    - 买入：解析 Lookonchain 「Hayes 买入」帖子（HYPE/ZEC 这类非 ERC20 只能靠新闻口径）
+    """
+    cached = load_json(HAYES_POS_FILE, None) or {}
+    if _cache_fresh('hayes_pos', 6) and cached.get('updated'):
+        return cached
+    u = 'https://api.fxtwitter.com/2/profile/lookonchain/statuses'
+    posts = []
+    for attempt in range(3):          # fxtwitter 偶发 500，多试几次
+        try:
+            d = json.loads(http_get(u, timeout=20, retries=2).decode('utf-8', 'replace'))
+            posts = d.get('results') or []
+            if posts:
+                break
+        except Exception:
+            pass
+        time.sleep(2 + attempt * 2)
+    if not posts:
+        return cached
+    ops, weekly, addrs = parse_hayes_posts(posts)
+    balances = {}
+    for addr in addrs[:3]:
+        for sym, token in TOKENS_ETH.items():
+            try:
+                v = erc20_balance(token, addr)
+            except Exception:
+                v = None
+            if v:
+                balances[sym] = balances.get(sym, 0) + v
+    data = {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
+            'addresses': addrs[:3], 'ops': ops, 'weekly': weekly,
+            'balances': {k: round(v, 2) for k, v in balances.items()}}
+    write_json_atomic(HAYES_POS_FILE, data)
+    _cache_mark('hayes_pos')
     return data
 
 
@@ -1569,6 +1664,7 @@ def collect(series, cfg, backfill=False):
         ('zec', fetch_zec),
         ('tsy', fetch_tsy_purchases),
         ('hayes', fetch_hayes_activity),
+        ('hayes_pos', fetch_hayes_positions),
         ('rmp_sched', fetch_rmp_schedule),
     ]
 
@@ -1609,7 +1705,7 @@ def collect(series, cfg, backfill=False):
         series['hayes_updated'] = hv.get('updated') or ''
     if results.get('walcl'):
         series['fed_assets'] = {d: float(v) * 1e6 for d, v in results['walcl'].items()}
-    for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched'):
+    for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched', 'hayes_pos'):
         v = results.get(k)
         if v:
             series[k] = v
