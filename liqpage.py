@@ -1508,8 +1508,9 @@ def summary_block(result, cfg):
     if _hs:
         hayes_note = ('<div class="stale" style="margin:0 0 10px;border-color:#3fb950;color:#3fb950">'
                       '\U0001f7e2 <b>\u4ed6\u672c\u4eba\u5df2\u4e0b\u573a</b>\uff1a%s \u53d1\u63a8\u300c%s\u300d\u2014\u2014\u70b9\u540d %s\u3002'
-                      '<span style="color:#8b949e">\u8fd9\u662f\u4ed6\u81ea\u5df1\u7684\u4ed3\u4f4d\u52a8\u4f5c\uff0c<b>\u4e0d\u662f\u8054\u50a8\u4fe1\u53f7</b>\uff0c'
-                      '\u6240\u4ee5\u4e0d\u6539\u53d8\u6d41\u52a8\u6027\u706f\uff1b\u8981\u7b49\u7684\u662f\u4ed6\u5267\u672c\u91cc\u7684\u5b8f\u89c2\u6761\u4ef6\u3002</span></div>'
+                      '<span style="color:#8b949e">\u8fd9\u662f\u4ed6\u81ea\u5df1\u7684\u4ed3\u4f4d\u52a8\u4f5c\uff0c<b>\u4e0d\u662f\u8054\u50a8\u4fe1\u53f7</b>\uff1b'
+                      '\u4ed6\u662f\u5728 5 \u6761\u6e05\u5355\u53ea\u6ee1\u8db3 3 \u6761\uff08\u2460\u2461\u672a\u6210\u7acb\uff09\u65f6\u5c31\u4e0b\u573a\u4e86\u2014\u2014'
+                      '<b>\u6e05\u5355\u89e3\u91ca\u7684\u662f\u4ed6\u7684\u903b\u8f91\uff0c\u4e0d\u662f\u4ed6\u7b49\u7684\u95e8\u69db</b>\u3002</span></div>'
                       % (H.escape(_hs.get('time') or '\u2014'),
                          H.escape((_hs.get('text') or '').replace('\n', ' ')[:90]),
                          H.escape('\u3001'.join(_hs.get('syms') or []) or '\u672a\u63d0\u5177\u4f53\u6807\u7684')))
