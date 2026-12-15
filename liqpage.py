@@ -1289,11 +1289,18 @@ def hayes_checklist(series, m, cfg):
     elif m.get('bills_wow') is not None:
         ck.append(('恢复买债（RMP）', m['bills_wow'] >= cfg['bills_purchase_wow'],
                    '短债周增 %s，触发线 %s' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))))
-    best = max([x for x in (m.get('gold_ret20'), m.get('btc_ret20')) if x is not None] or [None])
-    ndx20 = m.get('ndx_ret20')
+    g20c = m.get('div_gold20', m.get('gold_ret20'))
+    b20c = m.get('div_btc20', m.get('btc_ret20'))
+    ndx20 = m.get('div_ndx20', m.get('ndx_ret20'))
+    best = max([x for x in (g20c, b20c) if x is not None] or [None])
     if best is not None and ndx20 is not None:
-        ck.append(('金/币强于纳指（背离买入信号）', best >= 3.0 and ndx20 <= 0,
-                   '金 %s、币 %s、纳指 %s' % (pct(m.get('gold_ret20')), pct(m.get('btc_ret20')), pct(ndx20))))
+        _gok = g20c is not None and g20c >= 3.0 and ndx20 <= 0
+        _bok = b20c is not None and b20c >= 3.0 and ndx20 <= 0
+        who = ('金与币同时领先' if (_gok and _bok) else '仅金领先' if _gok
+               else '仅币领先' if _bok else '都不满足')
+        ck.append(('金或币领先纳指（背离买入信号）', best >= 3.0 and ndx20 <= 0,
+                   '统一截至 %s · 金 %s、币 %s、纳指 %s → %s'
+                   % (m.get('div_asof') or '—', pct(g20c), pct(b20c), pct(ndx20), who)))
     if m.get('btc_px'):
         ck.append(('BTC 守住他说的 4.1 万底', m['btc_px'] > 41000, '现价 $%.0f' % m['btc_px']))
     if not ck:
@@ -1499,7 +1506,7 @@ def summary_block(result, cfg):
                 '按海耶斯 12-02《黄仁勋福音》，他现在会开始小仓买币，背离越强下注越大。'
                 '</div>' % H.escape(div[0]['text']))
     if m.get('buffer_thin'):
-        ctx = ('<p class="src">背景：准备金 %s、RRP %s——<b>常规缓冲已耗尽</b>。'
+        ctx += ('<p class="src">背景：准备金 %s、RRP %s——<b>常规缓冲已耗尽</b>。'
                '注意：这不等于联储没工具——SRF、贴现窗口、RMP 都还在；'
                '只是动用它们意味着政策取向发生变化，所以是「信号」而不是「无计可施」。</p>'
                % (wan(m.get('reserves')), yi(m.get('rrp'))))
@@ -1576,7 +1583,9 @@ def help_block(m, cfg):
     per = m.get('rmp_period') or {}
     prev = m.get('rmp_prev') or {}
     ndx, mar = m.get('ndx_px'), m.get('ndx_mar_low')
-    g20, b20, n20 = m.get('gold_ret20'), m.get('btc_ret20'), m.get('ndx_ret20')
+    g20, b20, n20 = (m.get('div_gold20', m.get('gold_ret20')),
+                     m.get('div_btc20', m.get('btc_ret20')),
+                     m.get('div_ndx20', m.get('ndx_ret20')))
     st = (m.get('statement') or {}) if isinstance(m.get('statement'), dict) else {}
 
     rmp_on = bool(per.get('rmp'))
@@ -1645,8 +1654,10 @@ def help_block(m, cfg):
             ('③ 联储恢复买债（RMP）', rmp_txt, mark(rmp_on)),
             ('④ 股市逼宫（纳指破 3 月低点）',
              ('纳指 %.0f，距逼宫线 %+.0f%%' % (ndx, gap)) if gap is not None else '—', mark(step3)),
-            ('⑤ 金/币先动（背离买入信号）',
-             '金 %s、币 %s、纳指 %s' % (pct(g20), pct(b20), pct(n20)), mark(step4)),
+            ('⑤ 金或币领先纳指（背离买入信号）',
+             '统一截至 %s：金 %s、币 %s、纳指 %s' % (m.get('div_asof') or '—',
+                                                   pct(g20), pct(b20), pct(n20)),
+             mark(step4)),
         ])
 
     fd = m.get('fomc_days')

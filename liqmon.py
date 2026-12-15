@@ -1516,6 +1516,21 @@ def evaluate(series, cfg):
     metrics['zec_ret60'] = ret_over_closed(prices, 'zec', 60)
     metrics['ndx_px'] = last_price(prices, 'ndx')
     metrics['ndx_ret20'] = ret_over_closed(prices, 'ndx', 20)
+
+    # 跨资产「20 日」必须同一时间截面：gold/BTC 7×24 到 12-15，纳指（FRED）只到 12-11 → 窗口差 4 天。
+    # 取三者都有数据的最后一天为 asof，对齐后再比较（2026-12-15 自查发现）。
+    _asofs = []
+    for _f in ('gold', 'btc', 'ndx'):
+        _ds = [d for d in prices if prices[d].get(_f) is not None and d < _utc_today()]
+        if _ds:
+            _asofs.append(max(_ds))
+    if len(_asofs) == 3:
+        _asof = min(_asofs)
+        metrics['div_asof'] = _asof
+        for _f, _key in (('gold', 'div_gold20'), ('btc', 'div_btc20'), ('ndx', 'div_ndx20')):
+            _ds = sorted(d for d in prices if prices[d].get(_f) is not None and d <= _asof)
+            if len(_ds) > 20:
+                metrics[_key] = (prices[_ds[-1]][_f] / prices[_ds[-21]][_f] - 1) * 100
     metrics['ndx_ret60'] = ret_over_closed(prices, 'ndx', 60)
 
     def series_stats(field):
@@ -1626,8 +1641,9 @@ def evaluate(series, cfg):
                       'text': '纳指 %.0f 跌破 3 月低点 %.0f（海耶斯的「逼宫线」：'
                               '他认为只有跌破这里联储才会恐慌）' % (ndx, mar),
                       'value': ndx})
-    g20, b20 = metrics.get('gold_ret20'), metrics.get('btc_ret20')
-    n20 = metrics.get('ndx_ret20')
+    g20 = metrics.get('div_gold20', metrics.get('gold_ret20'))
+    b20 = metrics.get('div_btc20', metrics.get('btc_ret20'))
+    n20 = metrics.get('div_ndx20', metrics.get('ndx_ret20'))
     best, who = None, ''
     if g20 is not None and (b20 is None or g20 >= b20):
         best, who = g20, '金'
@@ -1641,9 +1657,9 @@ def evaluate(series, cfg):
     if best is not None and n20 is not None and best >= cfg['diverge_gold_pct'] \
             and n20 <= cfg['diverge_ndx_pct']:
         rules.append({'id': 'DIVERGENCE', 'level': 'signal',
-                      'text': '相对强弱背离（%s领先）：金 20 日 %s、币 %s、纳指 %s —— '
+                      'text': '相对强弱背离（%s领先，统一截至 %s）：金 20 日 %s、币 %s、纳指 %s —— '
                               '海耶斯的买入信号（金/币涨而纳指跌时小仓买币，背离越强下注越大）'
-                              % (who,
+                              % (who, metrics.get('div_asof') or '—',
                                  '%+.1f%%' % g20 if g20 is not None else '—',
                                  '%+.1f%%' % b20 if b20 is not None else '—',
                                  '%+.1f%%' % n20),
@@ -1665,7 +1681,8 @@ def evaluate(series, cfg):
 
     if rmp_started or rmp_announced:
         light = 'red'
-        g20, b20 = metrics.get('gold_ret20'), metrics.get('btc_ret20')
+        g20 = metrics.get('div_gold20', metrics.get('gold_ret20'))
+        b20 = metrics.get('div_btc20', metrics.get('btc_ret20'))
         if g20 is not None and b20 is not None:
             lead = ('黄金 20 日 %+.1f%% vs BTC %+.1f%%：%s'
                     % (g20, b20,
