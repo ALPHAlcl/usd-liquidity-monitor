@@ -752,23 +752,28 @@ def parse_hayes_posts(posts):
             if a.lower() not in [x.lower() for x in addrs]:
                 addrs.append(a)
         direction = 'sell' if re.search(r'\bsold\b', txt, re.I) else 'buy'
-        summary = bool(re.search(r'past week|over the past', txt, re.I))
+        # Lookonchain 一条推里常有两段：「bought another …（这一笔）」+「Since Dec 8, total of …（累计）」
+        # 必须拆开：否则同一笔会被算两次（12-15 自查发现）
+        mk = re.search(r'(since\s+[A-Z][a-z]{2}\s+\d+|over the past|past week|in the past)', txt, re.I)
+        head, tail = (txt[:mk.start()], txt[mk.start():]) if mk else (txt, '')
         try:
             ts = parsedate_to_datetime(p.get('created_at') or '')
             day = ts.astimezone(TZ).strftime('%m-%d')
         except Exception:
             day = (p.get('created_at') or '')[:10]
-        for sym, usd, unit in HAYES_PAIRS.findall(txt):
-            try:
-                v = float(usd.replace(',', '')) * {'K': 1e3, 'M': 1e6}.get(unit, 1)
-            except ValueError:
-                continue
-            sym = sym.upper()
-            if summary:
-                weekly[sym] = max(weekly.get(sym, 0), v)   # 汇总口径取最近一条，避免重复累加
-            else:
-                ops.append({'day': day, 'sym': sym, 'usd': v, 'dir': direction,
-                            'url': p.get('url') or ''})
+        def _pairs(seg):
+            out = []
+            for sym, usd, unit in HAYES_PAIRS.findall(seg):
+                try:
+                    out.append((sym.upper(), float(usd.replace(',', '')) * {'K': 1e3, 'M': 1e6}.get(unit, 1)))
+                except ValueError:
+                    continue
+            return out
+        for sym, v in _pairs(head):                    # 这一笔增量
+            ops.append({'day': day, 'sym': sym, 'usd': v, 'dir': direction,
+                        'url': p.get('url') or ''})
+        for sym, v in _pairs(tail):                    # 累计汇总（取最新一条的最大值）
+            weekly[sym] = max(weekly.get(sym, 0), v)
     ops.sort(key=lambda x: x['day'], reverse=True)
     return ops[:8], weekly, addrs
 
@@ -782,7 +787,7 @@ def fetch_hayes_positions():
     cached = load_json(HAYES_POS_FILE, None) or {}
     if _cache_fresh('hayes_pos', 6) and cached.get('updated'):
         return cached
-    u = 'https://api.fxtwitter.com/2/profile/lookonchain/statuses'
+    u = 'https://api.fxtwitter.com/2/profile/lookonchain/statuses?count=50'
     posts = []
     for attempt in range(3):          # fxtwitter 偶发 500，多试几次
         try:

@@ -1349,7 +1349,7 @@ def hayes_window(series, m, cfg):
         pos_html = ('<p style="margin-top:10px"><b>他的持仓 / 近期买入（链上，6 小时更新）</b>'
                     '　<span style="color:#8b949e">地址 %s…%s</span></p>'
                     '<div class="tblwrap"><table><tr><th>代币</th><th>链上余额</th>'
-                    '<th>近 7 天买入（Lookonchain 汇总）</th></tr>%s</table></div>'
+                    '<th>Lookonchain 汇总（最新一条）</th></tr>%s</table></div>'
                     '<ul class="rules">%s</ul>'
                     '<p class="q" style="color:#8b949e">口径：UNI/ENA 余额直接读以太坊链上（公共 RPC）；'
                     'HYPE/ZEC 等非 ERC-20 只能靠 Lookonchain 的新闻口径，不是完整持仓。'

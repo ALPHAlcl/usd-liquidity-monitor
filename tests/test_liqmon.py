@@ -636,6 +636,22 @@ class TestHayesPositions(unittest.TestCase):
         self.assertTrue(any(o['sym'] == 'HYPE' for o in ops))
 
 
+class TestHayesParseSplit(unittest.TestCase):
+    """Lookonchain 的「这一笔」与「Since Dec 8 累计」要拆开，不能重复计"""
+
+    def test_another_vs_since_total(self):
+        posts = [{'text': 'Arthur Hayes(@CryptoHayes) bought another 16,570 $HYPE($1M) and 186,001 $UNI($707K) '
+                          'in the past 2 hours.  Since Dec 8, he has bought a total of:  50,108 $HYPE ($3.03M) '
+                          'at $60.4 381,430 $UNI ($1.46M) at $3.82 10.52M $ENA ($1.1M)',
+                   'created_at': 'Mon Dec 15 01:15:37 +0000 2026', 'url': 'u'}]
+        ops, weekly, _ = liqmon.parse_hayes_posts(posts)
+        self.assertEqual(len(ops), 2)                    # 只有「另外买」这一笔
+        self.assertAlmostEqual(sum(o['usd'] for o in ops), 1_707_000)
+        self.assertAlmostEqual(weekly['HYPE'], 3_030_000)  # 累计汇总单独进 weekly
+        self.assertAlmostEqual(weekly['UNI'], 1_460_000)
+        self.assertAlmostEqual(weekly['ENA'], 1_100_000)
+
+
 class TestDotPlot(unittest.TestCase):
     def test_svg_renders_dots(self):
         dots = {'2026': {'counts': {'4.125': 18}, 'n': 18, 'median': 4.125},
