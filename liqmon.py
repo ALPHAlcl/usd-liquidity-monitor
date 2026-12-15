@@ -1582,8 +1582,8 @@ def evaluate(series, cfg):
     _hs = metrics.get('hayes_signal')
     if _hs:
         rules.append({'id': 'HAYES_BUY', 'level': 'signal',
-                      'text': '海耶斯本人发买入信号（%s）：「%s」——他点名的标的：%s'
-                              % (_hs.get('time') or '—',
+                      'text': '海耶斯买入信号（%s · %s）：「%s」——他点名的标的：%s'
+                              % (_hs.get('time') or '—', _hs.get('src') or '—',
                                  (_hs.get('text') or '').replace('\n', ' ')[:120],
                                  '、'.join(_hs.get('syms') or []) or '未提具体标的'),
                       'value': 0})
@@ -1747,10 +1747,17 @@ def notify(title, body):
 
 
 def should_notify(state, result):
-    """状态灯变化，或出现上一轮没有的规则。返回 (要不要发, 原因, 新规则列表)。"""
+    """状态灯变化，或出现上一轮没有的规则，或海耶斯出了新的买入信号。返回 (要不要发, 原因, 新规则列表)。"""
     prev_light = state.get('light')
     active = set(state.get('active_rules') or [])
     new = [r for r in result['rules'] if r['id'] not in active]
+    # 海耶斯的新信号：规则 id 一直是 HAYES_BUY（所以 active 里已有），要用 iso 指纹识别「新的那一条」
+    hs = (result.get('metrics') or {}).get('hayes_signal') or {}
+    hs_key = hs.get('iso') or ''
+    if hs_key and hs_key != (state.get('hayes_sig') or '') and not new:
+        hr = [r for r in result['rules'] if r['id'] == 'HAYES_BUY']
+        if hr:
+            return True, '海耶斯新买入信号：' + hr[0]['text'], hr
     if prev_light is None:
         return True, '首次运行 · 当前：%s' % light_text(result['light']), new
     if result['light'] != prev_light:
@@ -2059,6 +2066,7 @@ def main(argv):
         state['data_date'] = result['data_date']
         state['last_run'] = datetime.now(TZ).strftime('%Y-%m-%d %H:%M:%S')
         state['active_rules'] = [r['id'] for r in result['rules']]
+        state['hayes_sig'] = ((result.get('metrics') or {}).get('hayes_signal') or {}).get('iso') or ''
         state['fail_streak'] = streak
         state['last_err'] = '; '.join(err)[:400]
         fired = state.get('fired') or {}
