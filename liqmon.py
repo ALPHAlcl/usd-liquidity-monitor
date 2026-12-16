@@ -1531,6 +1531,10 @@ def evaluate(series, cfg):
     if rp:
         metrics['rmp_period'] = rp[0]
         metrics['rmp_prev'] = rp[1] if len(rp) > 1 else None
+        # 本期（公告周期）开始后实际成交了多少笔 / 多少亿美元（执行口径）
+        _ex = [o for o in tsy if (o.get('date') or '') >= (rp[0].get('start') or '') and o.get('amt')]
+        metrics['rmp_exec_n'] = len(_ex)
+        metrics['rmp_exec_amt'] = sum(o['amt'] for o in _ex) if _ex else 0
 
     # ===== 官方 RMP 公告：比「已执行结果」更早、也是海耶斯「恢复买债」的直接证据 =====
     cur_rmp = (metrics.get('rmp_period') or {}).get('rmp')

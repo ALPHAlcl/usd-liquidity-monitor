@@ -1418,7 +1418,8 @@ def hayes_window(series, m, cfg):
     if len(_wkd) >= 2:
         _res_chg = wk[_wkd[-1]]['reserves'] - wk[_wkd[-2]]['reserves']
     rmp_html += ('<p style="margin-top:6px"><b>四个状态分开看</b>：'
-                 '① 计划已公布 <b>%s</b>；② 实际已执行 <b>%d 笔 / %s</b>（自 %s 起统计）；'
+                 '① 计划已公布 <b>%s</b>；② 实际已执行 <b>%d 笔 / %s</b>（自 %s 起统计；'
+                 '计划 %.0f 亿 → 已执行 %s）；'
                  '③ SOMA 短债净变化 <b>%s</b>（周；已含到期再投资）；'
                  '④ 准备金周变化 <b>%s</b>。'
                  '<span style="color:#8b949e">——「已公布」只是排期，不等于钱已经进系统；'
@@ -1426,13 +1427,16 @@ def hayes_window(series, m, cfg):
                  % ('是' if per.get('rmp') else '否',
                     len(_exec_ops), yi(_exec_amt) if _exec_amt else '—',
                     H.escape(str(per.get('start') or '—')),
+                    (per.get('rmp') or 0) * 10,
+                    ('%.0f%%' % (100.0 * _exec_amt / ((per.get('rmp') or 1) * 1e9))) if per.get('rmp') else '—',
                     syi(m.get('bills_wow')),
                     ('%+.0f 亿' % (_res_chg / 1e8)) if _res_chg is not None else '—'))
     if tsy7 is not None:
         rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
                      '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
-                     '<span style="color:#8b949e">单笔 ≤ 100 亿的日常购买多为再投资滚动，'
-                     'RMP 新增要等执行后在结果里体现；超 100 亿的单笔会自动提醒。</span></p>'
+                     '<span style="color:#8b949e">12-15 首场（上限 42 亿）已全额成交 = 本期 RMP 的第一笔执行；'
+                     '日常单笔 ≤ 100 亿的购买也含再投资滚动，是否 RMP 要看 NY Fed 的操作日程。'
+                     '超 100 亿的单笔会自动提醒。</span></p>'
                      % (tsy_n, yi(tsy7) if tsy7 else '—',
                         H.escape(str(last.get('date') or '—')),
                         yi(last.get('amt')) if last.get('amt') else '—'))
@@ -1469,10 +1473,13 @@ def summary_block(result, cfg):
         if per.get('rmp'):
             verdict = ('<b>纽约联储已公告重启 RMP</b>：%s—%s 计划额外购买约 <b>%.0f 亿美元</b>短债'
                        '（同期再投资 %.0f 亿）——按海耶斯的原文，这就是他说的「恢复买债」。'
-                       '注意：公告 ≠ 已执行（购买从下个操作周期开始），且本页回测（2021-12 至今）'
+                       '注意：公告 ≠ 已执行%s，且本页回测（2021-12 至今）'
                        '并不支持「买债后 60 日必涨」，请以回测页为准。'
                        % (H.escape(per.get('start') or ''), H.escape(per.get('end') or ''),
-                          (per.get('rmp') or 0) * 10, (per.get('reinvest') or 0) * 10))
+                          (per.get('rmp') or 0) * 10, (per.get('reinvest') or 0) * 10,
+                          ('——12-15 已执行首笔 42 亿（结果口径，%d 笔 / %s）'
+                           % (m.get('rmp_exec_n') or 0, yi(m.get('rmp_exec_amt') or 0)))
+                          if (m.get('rmp_exec_n') or 0) > 0 else '（购买从下个操作周期开始）'))
         else:
             verdict = ('短债周增 %s 已达触发线 %s——联储<b>疑似</b>开始买短债（需核对购买公告，'
                        '周增还混着到期再投资）。按海耶斯的框架，这是他说的「市场底」标志；'
