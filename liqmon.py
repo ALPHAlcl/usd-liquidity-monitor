@@ -574,6 +574,8 @@ HAYES_POS_FILE = os.path.join(DATA, 'liq-hayes-pos.json')
 RPC_ETH = 'https://ethereum-rpc.publicnode.com'
 TOKENS_ETH = {'UNI': '0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984',
               'ENA': '0x57e114B691Db790C35207b2e685D4A43181e6061'}
+# Lookonchain 帖里带的地址（feed 回滚后可能某条帖没有链接 → 用这个兜底，别把余额表整个丢掉）
+HAYES_ADDR_FALLBACK = ('0xaE0316843710672EBC7452635010f96C8D08214D',)
 TSY_FILE = os.path.join(DATA, 'liq-tsy.json')
 RMP_SCHED_FILE = os.path.join(DATA, 'liq-rmp-sched.json')
 RDE_URL = ('https://www.newyorkfed.org/medialibrary/Research/Interactives/Data/'
@@ -755,7 +757,14 @@ def parse_hayes_posts(posts):
         # Lookonchain 一条推里常有两段：「bought another …（这一笔）」+「Since Dec 8, total of …（累计）」
         # 必须拆开：否则同一笔会被算两次（12-15 自查发现）
         mk = re.search(r'(since\s+[A-Z][a-z]{2}\s+\d+|over the past|past week|in the past)', txt, re.I)
-        head, tail = (txt[:mk.start()], txt[mk.start():]) if mk else (txt, '')
+        # 「bought another …」才是增量；「has bought … since Dec 8」整段是累计（12-16 帖）
+        incr_style = bool(re.search(r'bought another|bought more', txt, re.I))
+        if not mk:
+            head, tail = txt, ''
+        elif incr_style:
+            head, tail = txt[:mk.start()], txt[mk.start():]
+        else:
+            head, tail = '', txt
         try:
             ts = parsedate_to_datetime(p.get('created_at') or '')
             day = ts.astimezone(TZ).strftime('%m-%d')
@@ -770,9 +779,13 @@ def parse_hayes_posts(posts):
                     continue
             return out
         for sym, v in _pairs(head):                    # 这一笔增量
+            if sym not in HAYES_SYMS:
+                continue                               # 对冲帖里别人的币（SOL 等）不算
             ops.append({'day': day, 'sym': sym, 'usd': v, 'dir': direction,
                         'url': p.get('url') or ''})
         for sym, v in _pairs(tail):                    # 累计汇总（取最新一条的最大值）
+            if sym not in HAYES_SYMS:
+                continue
             weekly[sym] = max(weekly.get(sym, 0), v)
     ops.sort(key=lambda x: x['day'], reverse=True)
     return ops[:8], weekly, addrs
@@ -801,6 +814,21 @@ def fetch_hayes_positions():
     if not posts:
         return cached
     ops, weekly, addrs = parse_hayes_posts(posts)
+    # 合并旧缓存：fxtwitter 只回最近 20 条，Hayes 的帖一两天就滚出窗口（12-17 自查踩到）
+    prev_addr = cached.get('addresses') or []
+    for a in prev_addr:
+        if a not in addrs:
+            addrs.append(a)
+    if not addrs:
+        addrs = list(HAYES_ADDR_FALLBACK)
+    seen_o = {(o.get('url'), o.get('day'), o.get('sym'), o.get('usd')) for o in ops}
+    for o in (cached.get('ops') or []):
+        k = (o.get('url'), o.get('day'), o.get('sym'), o.get('usd'))
+        if k not in seen_o:
+            ops.append(o); seen_o.add(k)
+    ops.sort(key=lambda x: x.get('day') or '', reverse=True)
+    for k, v in (cached.get('weekly') or {}).items():
+        weekly[k] = max(weekly.get(k, 0), v)
     balances = {}
     for addr in addrs[:3]:
         for sym, token in TOKENS_ETH.items():
@@ -810,8 +838,10 @@ def fetch_hayes_positions():
                 v = None
             if v:
                 balances[sym] = balances.get(sym, 0) + v
+    if not balances and cached.get('balances'):
+        balances = cached['balances']       # RPC 失败时保留上次余额
     data = {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
-            'addresses': addrs[:3], 'ops': ops, 'weekly': weekly,
+            'addresses': addrs[:3], 'ops': ops[:12], 'weekly': weekly,
             'balances': {k: round(v, 2) for k, v in balances.items()}}
     write_json_atomic(HAYES_POS_FILE, data)
     _cache_mark('hayes_pos')
@@ -922,8 +952,13 @@ def fetch_hayes_activity():
     if not items:
         prev = load_json(HAYES_FILE, None) or {}
         return {'items': prev.get('items') or [], 'updated': prev.get('updated')}
+    # 与旧条目合并：feed 只回最近 20 条，老信号不能丢
+    have = {i.get('url') for i in items if i.get('url')}
+    for i in (prev.get('items') or []):
+        if i.get('url') and i['url'] not in have:
+            items.append(i); have.add(i['url'])
     items.sort(key=lambda x: x['time'], reverse=True)
-    items = items[:6]
+    items = items[:12]
     stamp = datetime.now(TZ).strftime('%m-%d %H:%M')
     write_json_atomic(HAYES_FILE, {'updated': stamp, 'items': items})
     _cache_mark('hayes')
@@ -1768,6 +1803,16 @@ def notify(title, body):
         pass
 
 
+def _bj_date(iso):
+    """把 UTC ISO 时间转成北京日期（页面上「12-14 05:48」的 12-14 就应该是 fired 的日期）"""
+    if not iso:
+        return ''
+    try:
+        return datetime.fromisoformat(iso).astimezone(TZ).strftime('%Y-%m-%d')
+    except Exception:
+        return iso[:10]
+
+
 def should_notify(state, result):
     """状态灯变化，或出现上一轮没有的规则，或海耶斯出了新的买入信号。返回 (要不要发, 原因, 新规则列表)。"""
     prev_light = state.get('light')
@@ -2098,7 +2143,7 @@ def main(argv):
                    'SPREAD_STRESS': mm.get('spread_date'),
                    'FOMC_WATCH': datetime.now(TZ).strftime('%Y-%m-%d'),
                    # 他本人动作按推文日期记，不按 SRF 数据日（否则会显示早几天的日期）
-                   'HAYES_BUY': ((mm.get('hayes_signal') or {}).get('iso') or '')[:10]}
+                   'HAYES_BUY': _bj_date((mm.get('hayes_signal') or {}).get('iso'))}
         for r in new_rules:
             fired['%s:%s' % (date_of.get(r['id']) or result['data_date'], r['id'])] = stamp
         cut = (datetime.now(TZ).date() - timedelta(days=90)).isoformat()

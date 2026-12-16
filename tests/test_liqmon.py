@@ -281,12 +281,14 @@ class TestRender(unittest.TestCase):
 
 class TestUnits(unittest.TestCase):
     def test_merge_units(self):
+        # 固定用工作日：merge_series 会丢弃周末的 IORB（此前 D1=_ago(5) 遇到周末就 KeyError）
+        d = '2026-12-16'
         s = liqmon.empty_series()
-        liqmon.merge_series(s, {}, {}, {}, {}, {D1: 3.90}, {D1: 0.57},
+        liqmon.merge_series(s, {}, {}, {}, {}, {d: 3.90}, {d: 0.57},
                             {W2: 2963667}, {W2: 902038},
                             {W2: {'bills': 5.859e11, 'total': 6.35e12}})
-        self.assertAlmostEqual(s['daily'][D1]['iorb'], 3.90)
-        self.assertAlmostEqual(s['daily'][D1]['rrp'] / 1e9, 0.57)
+        self.assertAlmostEqual(s['daily'][d]['iorb'], 3.90)
+        self.assertAlmostEqual(s['daily'][d]['rrp'] / 1e9, 0.57)
         self.assertAlmostEqual(s['weekly'][W2]['reserves'] / 1e12, 2.963667, places=5)
         self.assertAlmostEqual(s['weekly'][W2]['tga'] / 1e12, 0.902038, places=5)
         self.assertAlmostEqual(s['weekly'][W2]['bills'] / 1e11, 5.859)
@@ -650,6 +652,21 @@ class TestHayesParseSplit(unittest.TestCase):
         self.assertAlmostEqual(weekly['HYPE'], 3_030_000)  # 累计汇总单独进 weekly
         self.assertAlmostEqual(weekly['UNI'], 1_460_000)
         self.assertAlmostEqual(weekly['ENA'], 1_100_000)
+
+
+class TestHayesParseSummary(unittest.TestCase):
+    """12-16 帖：「has bought … since Dec 8」是累计，不是新增；且不能把对冲帖里的 SOL 当他的持仓"""
+
+    def test_since_total_is_summary_only(self):
+        posts = [{'text': 'In the $100K bet between Arthur Hayes ($HYPE) and Kyle Samani ($SOL), '
+                          'Arthur Hayes is currently in the lead.  @CryptoHayes has bought 75,061 $HYPE '
+                          '($4.52M) at ~$60.22 since Dec 8, while @KyleSamani has deposited 1.17M $SOL '
+                          '($74.5M) to #FalconX and #Wintermute since Nov 18.',
+                  'created_at': 'Wed Dec 16 05:53:28 +0000 2026', 'url': 'u'}]
+        ops, weekly, _ = liqmon.parse_hayes_posts(posts)
+        self.assertEqual(ops, [])
+        self.assertAlmostEqual(weekly.get('HYPE'), 4_520_000)
+        self.assertNotIn('SOL', weekly)
 
 
 class TestDotPlot(unittest.TestCase):
