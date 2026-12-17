@@ -261,7 +261,7 @@ class TestRender(unittest.TestCase):
         result['metrics']['errors'] = []
         html = liqpage.render(make_series(), {}, CFG, result)
         for kw in ('看不懂？三分钟看完', '怎么用', '数据源健康', '海耶斯的剧本',
-                   '七个数字，各看什么', 'liq-config.json', '已知局限',
+                   '七个数，各看什么', 'liq-config.json', '已知局限',
                    'SOFR 比 SRF 晚一个交易日', '相对强弱', '证不了因果'):
             self.assertIn(kw, html)
 
