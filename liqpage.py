@@ -101,6 +101,8 @@ border:1px solid var(--bd);border-radius:10px}
 background:rgba(210,153,34,.12);color:var(--ylw);border:1px solid rgba(210,153,34,.3)}
 .help{background:var(--card);border:1px solid var(--bd);border-radius:10px;
 padding:16px 20px;font-size:13.5px;line-height:1.85}
+.why{background:var(--card);border:1px solid #1f6feb;border-left:3px solid #1f6feb;
+border-radius:10px;padding:13px 18px;margin:14px 0 0;font-size:13px;line-height:1.85}
 .help h3{font-size:14px;margin:18px 0 6px;color:var(--tx)}
 .help h3:first-child{margin-top:0}
 .help p{margin:6px 0}
@@ -813,6 +815,13 @@ def render(series, state, cfg, result):
     head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送 %s%s</div>'
              % (H.escape(str(result.get('data_date') or '—')), now, lag_txt,
                 ('　·　关键数据最旧到 <b>%s</b>' % H.escape(_oldest)) if _oldest else '')) + stale
+    head += ('<div class="why"><b>这页为什么存在</b>：只等一个信号——'
+             '<b>银行体系的钱紧到美联储必须重新下场买短债（RMP）</b>。'
+             '这是 Arthur Hayes 的剧本：<b>资金紧（SRF 飙升 / 利差走阔）→ 股市逼宫 → '
+             '联储认怂（停止加息 + 恢复买债）→ 黄金先动、币跟上、股票最后</b>。'
+             '本页把这套叙事做成可核对的数字：<b>7 个资金面指标 → 6 条触发规则 → 一盏灯（绿/黄/红）</b>，'
+             '再自动核对他的 5 条入场条件、追踪他本人有没有真的下场。'
+             '<br><span style="color:#8b949e">先看下面的「结论」；不懂术语去「七、看不懂？三分钟看完」的缩写小抄。</span></div>')
     head += ('<div class="howto" style="margin:10px 0 0">新手阅读顺序：'
              '<b>结论</b>（一句话现状）→ <b>一、当前状态</b>（七个数一眼看完）→ '
              '<b>海耶斯窗口</b>（他要等的 5 个条件 + 他的动作）→ '
