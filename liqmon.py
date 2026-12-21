@@ -2157,7 +2157,10 @@ def collect(series, cfg, backfill=False):
         series['hayes'] = hv['items']
         series['hayes_updated'] = hv.get('updated') or ''
     if results.get('walcl'):
-        series['fed_assets'] = {d: float(v) * 1e6 for d, v in results['walcl'].items()}
+        # 合并（不能覆盖）：FRED 403 时备胎只回最新一周，覆盖会把 4 周/13 周变化的历史抹掉
+        fa = series.setdefault('fed_assets', {})
+        for d, v in results['walcl'].items():
+            fa[d] = float(v) * 1e6
     if results.get('nfci'):
         series['nfci'] = results['nfci']
     if results.get('stallions'):
