@@ -1866,10 +1866,25 @@ def body_of(result, extra=None):
 # ---------------------------------------------------------------- 主流程
 
 def stale_alert(state, result, today, min_days=3):
-    """SRF 连续 min_days 天没更新 → 告警；同一天只告警一次"""
+    """SRF 连续 min_days 天没更新 → 告警；同一天只告警一次。
+
+    周末不跑 SRF：周一早上拿周五的数据来算「3 天没更新」是误报（2026-12-21 踩到）。
+    所以除了自然日，还要数一遍工作日——不满 2 个工作日就先不喊。
+    """
     age = (result.get('metrics') or {}).get('srf_age')
     if age is None or age < min_days or state.get('last_stale_alert') == today:
         return False, ''
+    try:
+        latest = (result.get('metrics') or {}).get('srf_latest')
+        if latest:
+            d0 = datetime.strptime(latest, '%Y-%m-%d').date()
+            d1 = datetime.strptime(today, '%Y-%m-%d').date()
+            biz = sum(1 for i in range(1, (d1 - d0).days + 1)
+                      if (d0 + timedelta(days=i)).weekday() < 5)
+            if biz < 2:
+                return False, ''
+    except Exception:
+        pass
     return True, ('最新 SRF 数据是 %s，已 %d 天没更新。请查 liq.log 与网络。'
                   % ((result['metrics'].get('srf_latest') or '—'), age))
 
@@ -2162,7 +2177,9 @@ def main(argv):
         # B 方案：本机生成完直接发布到 GitHub Pages（gh-pages 分支）。
         # 失败只影响"线上页面更新时间"，不影响本地监控，所以静默兜底。
         pub = os.path.join(DIR, 'publish_pages.sh')
-        if os.path.exists(pub) and os.environ.get('LIQ_NO_PUBLISH') != '1':
+        # 数据残缺时别发布：本机 FRED 403 的那版会顶掉云端 CI 用干净 IP 抓到的页面
+        if (os.path.exists(pub) and os.environ.get('LIQ_NO_PUBLISH') != '1'
+                and len(err) <= 2):
             try:
                 subprocess.run(['/bin/bash', pub], check=False, timeout=150,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

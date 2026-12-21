@@ -783,6 +783,14 @@ class TestStaleAlert(unittest.TestCase):
         ok, _ = liqmon.stale_alert({}, {'metrics': {}}, '2026-12-03')
         self.assertFalse(ok)
 
+    def test_weekend_not_stale(self):
+        # 周一早上拿着周五的 SRF 数据：自然日=3，但只有一个工作日 → 不该喊断流
+        r = {'metrics': {'srf_age': 3, 'srf_latest': '2026-12-18'}}
+        ok, _ = liqmon.stale_alert({}, r, '2026-12-21')
+        self.assertFalse(ok)
+        ok, _ = liqmon.stale_alert({}, {'metrics': {'srf_age': 4, 'srf_latest': '2026-12-18'}}, '2026-12-22')
+        self.assertTrue(ok)
+
 
 class TestBacktestHelpers(unittest.TestCase):
     def setUp(self):
