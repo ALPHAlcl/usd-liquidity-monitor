@@ -341,6 +341,100 @@ def fetch_fred(series_id, start=None):
     return out
 
 
+# ---------------------------------------------------------------- FRED 403 备胎（2026-12-21）
+# 12-20 起 FRED 被 Akamai 全站 403（本机和 GitHub Actions 都一样）。下面几个走官方别的口子。
+
+def fetch_nyfed_rrp():
+    """ON RRP 余额（十亿美元，FRED RRPONTSYD 同量纲）：NY Fed Markets API"""
+    d = get_json('https://markets.newyorkfed.org/api/rp/reverserepo/all/results/last/100.json')
+    ops = (d.get('repo') or {}).get('operations') or []
+    out = {}
+    for o in ops:
+        day = o.get('operationDate')
+        amt = o.get('totalAmtAccepted')
+        if day and amt is not None:
+            out[day] = float(amt) / 1e9
+    if len(out) < 30:
+        raise ValueError('NY Fed RRP 只有 %d 行' % len(out))
+    return out
+
+
+def fetch_ndx_yahoo():
+    """纳指 100：Yahoo ^NDX 日线（FRED NASDAQ100 的备胎）"""
+    u = 'https://query1.finance.yahoo.com/v8/finance/chart/%5ENDX?range=2y&interval=1d'
+    d = get_json(u, ua=UA_YAHOO)
+    r = ((d.get('chart') or {}).get('result') or [None])[0]
+    if not r:
+        raise ValueError('yahoo ^NDX 无 result')
+    ts = r.get('timestamp') or []
+    cl = ((r.get('indicators') or {}).get('quote') or [{}])[0].get('close') or []
+    out = {}
+    for t, c in zip(ts, cl):
+        if c is None:
+            continue
+        out[datetime.fromtimestamp(t, timezone.utc).strftime('%Y-%m-%d')] = float(c)
+    if len(out) < 30:
+        raise ValueError('^NDX 返回 %d 行' % len(out))
+    return out
+
+
+def fetch_real10_treasury():
+    """10 年期 TIPS 实际利率（DFII10 的备胎）：美国财政部每日实际收益率曲线 CSV"""
+    yr = datetime.now(TZ).year
+    u = ('https://home.treasury.gov/resource-center/data-chart-center/interest-rates/'
+         'daily-treasury-rates.csv/%d/all?type=daily_treasury_real_yield_curve'
+         '&field_tdr_date_value=%d&page&_format=csv' % (yr, yr))
+    raw = http_get(u, timeout=30, retries=1).decode('utf-8', 'replace')
+    import csv
+    import io
+    out = {}
+    for row in csv.DictReader(io.StringIO(raw)):
+        try:
+            mm, dd, yy = row['Date'].split('/')
+            out['%s-%02d-%02d' % (yy, int(mm), int(dd))] = float(row['10 YR'])
+        except Exception:
+            continue
+    if not out:
+        raise ValueError('treasury real yield 解析为空')
+    return out
+
+
+_H41_CACHE = None
+
+
+def fetch_h41_latest():
+    """H.4.1 官网最新一期（FRED 403 时的备胎）：reserves / tga / walcl，单位百万美元"""
+    global _H41_CACHE
+    if _H41_CACHE is not None:
+        return _H41_CACHE
+    raw = http_get('https://www.federalreserve.gov/releases/h41/current/h41.htm',
+                   timeout=30, retries=1).decode('utf-8', 'replace')
+    import html as _html
+    t = _html.unescape(re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', raw)))
+    m = re.search(r'Statement of Condition of Each Federal Reserve Bank, ([A-Z][a-z]+ \d+, \d{4})', t)
+    if not m:
+        raise ValueError('H.4.1 找不到数据日期')
+    day = datetime.strptime(m.group(1), '%B %d, %Y').strftime('%Y-%m-%d')
+
+    def num(pat):
+        mm = re.search(pat, t)
+        if not mm:
+            raise ValueError('H.4.1 找不到字段')
+        return float(mm.group(1).replace(',', ''))
+
+    out = {'date': day,
+           'reserves': num(r'Reserve balances with Federal Reserve Banks\s+([\d,]+)'),
+           'tga': num(r'Treasury, General Account\s+([\d,]+)'),
+           'walcl': num(r'Total assets(?: \(0\))?\s+([\d,]+)')}
+    _H41_CACHE = out
+    return out
+
+
+def _h41_series(key):
+    h = fetch_h41_latest()
+    return {h['date']: h[key]}
+
+
 def fetch_soma():
     """SOMA 周度持仓全历史 → {date: {bills, notes, total}}（美元）"""
     d = get_json('%s/api/soma/summary.json' % NYFED)
@@ -1964,6 +2058,13 @@ def span_days(series, backfill=False):
     return 45
 
 
+_FRED_BLOCK = {'until': 0.0}
+
+
+def _fred_block_state():
+    return _FRED_BLOCK
+
+
 def collect(series, cfg, backfill=False):
     """并行拉数据并合并；每个源独立失败，互不影响。"""
     from concurrent.futures import ThreadPoolExecutor
@@ -1974,23 +2075,39 @@ def collect(series, cfg, backfill=False):
     end = today.isoformat()
     since = (today - timedelta(days=500)).isoformat()
 
+    db = _fred_block_state()
+
+    def fb(sid, fn):
+        """先试 FRED；403（或任何异常）就走官方备胎。
+
+        一旦收到 403，本轮剩下的 FRED 调用就不再试了（省得反复撞 Akamai），
+        一小时后下一轮再探。"""
+        if time.time() < db.get('until', 0):
+            return fn()
+        try:
+            return fetch_fred(sid, since)
+        except Exception as e:
+            if '403' in str(e):
+                db['until'] = time.time() + 3600
+            return fn()
+
     tasks = [
         ('srf', lambda: fetch_srf(start, end)),
         ('sofr', lambda: fetch_rates('secured', 'sofr', 300)),
         ('effr', lambda: fetch_rates('unsecured', 'effr', 300)),
         ('obfr', lambda: fetch_rates('unsecured', 'obfr', 300)),
         ('iorb', lambda: fetch_fred('IORB', since)),
-        ('rrp', lambda: fetch_fred('RRPONTSYD', since)),
-        ('reserves', lambda: fetch_fred('WRESBAL', since)),
-        ('tga', lambda: fetch_fred('WTREGEN', since)),
+        ('rrp', lambda: fb('RRPONTSYD', fetch_nyfed_rrp)),
+        ('reserves', lambda: fb('WRESBAL', lambda: _h41_series('reserves'))),
+        ('tga', lambda: fb('WTREGEN', lambda: _h41_series('tga'))),
         ('soma', fetch_soma),
         ('btc', fetch_btc),
         ('gold', fetch_gold_chain),
-        ('real10', lambda: fetch_fred('DFII10', since)),
+        ('real10', lambda: fb('DFII10', fetch_real10_treasury)),
         ('dxy', lambda: fetch_fred('DTWEXBGS', since)),
-        ('ndx', lambda: fetch_fred('NASDAQ100', since)),
+        ('ndx', lambda: fb('NASDAQ100', fetch_ndx_yahoo)),
         ('kre', fetch_kre),
-        ('walcl', lambda: fetch_fred('WALCL')),
+        ('walcl', lambda: fb('WALCL', lambda: _h41_series('walcl'))),
         ('sep', fetch_sep),
         ('statement', fetch_statement),
         ('news', fetch_news),
@@ -2179,7 +2296,7 @@ def main(argv):
         pub = os.path.join(DIR, 'publish_pages.sh')
         # 数据残缺时别发布：本机 FRED 403 的那版会顶掉云端 CI 用干净 IP 抓到的页面
         if (os.path.exists(pub) and os.environ.get('LIQ_NO_PUBLISH') != '1'
-                and len(err) <= 2):
+                and len(err) <= 3):
             try:
                 subprocess.run(['/bin/bash', pub], check=False, timeout=150,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
