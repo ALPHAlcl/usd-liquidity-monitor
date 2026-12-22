@@ -33,70 +33,60 @@ RULE_NAMES = {
 CSS = """
 *{box-sizing:border-box}
 :root{
-  --bg:#0a0d13; --panel:#111822; --panel2:#151e2b; --bd:#223043; --bd2:#2e435c;
-  --tx:#dce5f0; --dim:#8b98a8; --mute:#5d6a7a;
-  --acc:#5aa9ff; --grn:#4ac26a; --ylw:#e2ac3c; --red:#ff6b61; --gry:#6e7a88;
+  --bg:#f4f1e8; --panel:#fbf9f3; --tx:#1b1a16; --ink:#1b1a16; --dim:#6d6759; --mute:#948d7c;
+  --line:#d5cebc; --line2:#b9b19d;
+  --acc:#1f4e6b; --grn:#2f6b3f; --ylw:#8a6100; --red:#ad3226; --gry:#7b7566;
+  --chart-blue:#2f5e7a; --chart-amber:#b07a12;
+  --serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
 }
-html{scroll-behavior:smooth;scroll-padding-top:64px}
-body{margin:0;padding:26px 20px 64px;
-  background:radial-gradient(1100px 480px at 50% -220px,rgba(32,68,110,.55),rgba(10,13,19,0) 70%),var(--bg);
-  color:var(--tx);font:14.5px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  -webkit-font-smoothing:antialiased}
-.wrap{max-width:1060px;margin:0 auto}
-a{color:var(--acc);text-decoration:none}
-a:hover{text-decoration:underline}
-h1{font-size:27px;font-weight:650;margin:0 0 4px;letter-spacing:.01em}
-h1::before{content:"USD LIQUIDITY MONITOR";display:block;font:11px var(--mono);letter-spacing:.24em;color:var(--mute);margin-bottom:7px;font-weight:400}
-h2{font-size:16px;font-weight:600;color:var(--tx);margin:40px 0 12px;padding-bottom:9px;border-bottom:1px solid var(--bd);letter-spacing:.01em}
-.sub{color:var(--dim);font-size:12px;margin-top:4px}
-.sub b{color:#b6c3d2;font-weight:500}
-.badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12.5px;font-weight:600;margin-left:10px;vertical-align:3px}
-.badge::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px}
-.b-grn{background:rgba(74,194,106,.14);color:var(--grn)}
-.b-ylw{background:rgba(226,172,60,.14);color:var(--ylw)}
-.b-red{background:rgba(255,107,97,.15);color:var(--red)}
-.b-gry{background:rgba(110,122,136,.18);color:var(--dim)}
-.nav{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;gap:2px 2px;align-items:center;
-  margin:16px -8px 0;padding:7px 12px;font-size:11.5px;border:1px solid var(--bd);border-radius:12px;
-  background:rgba(10,13,19,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
-.nav span{color:var(--mute);margin-right:4px;white-space:nowrap}
-.nav a{color:var(--dim);padding:3px 8px;border-radius:7px}
-.nav a:hover{color:var(--tx);background:rgba(90,169,255,.12);text-decoration:none}
-.why{background:linear-gradient(150deg,rgba(90,169,255,.10),rgba(17,24,34,.9) 55%);
-  border:1px solid #1f3f63;border-left:3px solid var(--acc);border-radius:12px;
-  padding:15px 20px;margin:14px 0 0;font-size:13.5px;line-height:1.9;color:#c9d5e3}
-.why b{color:var(--tx)}
-.summary{background:linear-gradient(160deg,rgba(90,169,255,.12),rgba(17,24,34,.4) 55%);
-  border:1px solid #234163;border-radius:14px;padding:18px 24px 20px;margin-top:16px;
-  font-size:14.5px;line-height:1.9;box-shadow:0 14px 50px rgba(0,0,0,.28)}
-.summary .tag{display:inline-block;font:600 11px var(--mono);letter-spacing:.18em;color:#7db8ff;
-  border:1px solid #2c5480;border-radius:999px;padding:2px 10px;margin-bottom:10px}
+html{scroll-behavior:smooth;scroll-padding-top:60px}
+body{margin:0;padding:0 32px 72px;background:var(--bg);color:var(--tx);
+  font:15px/1.75 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:1040px;margin:0 auto}
+a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+a:hover{color:var(--red)}
+h1{font-family:var(--serif);font-size:44px;font-weight:700;margin:40px 0 2px;letter-spacing:.02em;line-height:1.2}
+h1::before{content:"USD LIQUIDITY MONITOR";display:block;font:11px var(--mono);letter-spacing:.28em;color:var(--dim);margin-bottom:12px;font-weight:400}
+h2{font-family:var(--serif);font-size:22px;font-weight:700;margin:52px 0 16px;padding-top:14px;border-top:2px solid var(--ink);letter-spacing:.02em}
+.sub{color:var(--dim);font-size:12px;border-bottom:1px solid var(--line);padding-bottom:14px}
+.sub b{color:var(--ink);font-weight:600}
+.badge{display:inline-block;padding:2px 9px;border:1px solid currentColor;border-radius:2px;font-size:12px;font-weight:600;margin-left:12px;vertical-align:6px;letter-spacing:.04em}
+.b-grn{color:var(--grn)}.b-ylw{color:var(--ylw)}.b-red{color:var(--red)}.b-gry{color:var(--dim)}
+.nav{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;margin:0 -32px;padding:9px 32px;
+  font-size:11.5px;background:rgba(244,241,232,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.nav span{color:var(--mute);margin-right:4px}
+.nav a{color:var(--dim);text-decoration:none;padding:2px 8px}
+.nav a:hover{color:var(--ink);text-decoration:underline}
+.why{border-top:2px solid var(--ink);border-bottom:1px solid var(--line);padding:14px 0 12px;margin:16px 0 0;
+  font-family:var(--serif);font-size:17px;line-height:1.9;color:var(--tx)}
+.why b{font-weight:700}
+.summary{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:20px 26px 22px;margin-top:22px;font-size:14.5px;line-height:1.9}
+.summary .tag{display:inline-block;font:600 11px var(--mono);letter-spacing:.22em;color:var(--red);margin-bottom:8px}
 .src{color:var(--dim);font-size:11.5px;margin-top:10px;line-height:1.8}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
-.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--bd);
-  border-radius:12px;padding:14px 16px;transition:border-color .15s,transform .15s}
-.card:hover{border-color:var(--bd2);transform:translateY(-1px)}
-.k{color:var(--dim);font-size:11.5px;letter-spacing:.02em}
-.v{font-size:26px;font-weight:650;margin-top:6px;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-.n{color:var(--dim);font-size:11px;margin-top:4px;line-height:1.55}
-table{width:100%;border-collapse:separate;border-spacing:0;background:var(--panel);
-  border:1px solid var(--bd);border-radius:12px;overflow:hidden;font-size:13px}
-th,td{padding:8px 12px;text-align:right;border-bottom:1px solid rgba(34,48,67,.7);font-variant-numeric:tabular-nums}
-th{color:var(--dim);font-weight:500;font-size:11.5px;letter-spacing:.03em;background:rgba(255,255,255,.02)}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:0 24px;margin-top:18px;border-top:2px solid var(--ink)}
+.card{padding:12px 0 14px;border-bottom:1px solid var(--line);min-height:92px;transition:background .15s}
+.card:hover{background:rgba(0,0,0,.025)}
+.k{color:var(--dim);font-size:11.5px}
+.v{font-family:var(--mono);font-size:25px;font-weight:600;margin-top:4px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.n{color:var(--dim);font-size:11px;margin-top:3px;line-height:1.55}
+table{width:100%;border-collapse:collapse;font-size:13px;border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);margin:10px 0}
+th{font-weight:600;font-size:11.5px;color:var(--dim);text-align:right;border-bottom:1px solid var(--line2);padding:6px 8px;letter-spacing:.03em}
+td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 th:first-child,td:first-child{text-align:left}
 tr:last-child td{border-bottom:none}
-tbody tr:hover td,table tr:hover td{background:rgba(90,169,255,.035)}
+table tr:hover td{background:rgba(0,0,0,.025)}
 .tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0}
 .tblwrap table{margin:0}
-svg{display:block;width:100%;height:auto;background:var(--panel);border:1px solid var(--bd);border-radius:12px;max-width:100%}
-.cap{color:var(--dim);font-size:12px;font-weight:600;margin:22px 0 8px;letter-spacing:.02em}
-.howto{color:var(--dim);font-size:11.5px;line-height:1.85;margin:8px 0 18px;padding:7px 12px;
-  background:rgba(139,152,168,.055);border-left:2px solid var(--bd2);border-radius:0 8px 8px 0}
-.howto b{color:#b9c6d6}
+svg{display:block;width:100%;height:auto;max-width:100%;background:var(--panel);border:1px solid var(--line)}
+.cap{color:var(--dim);font-size:12.5px;font-weight:600;margin:22px 0 8px;letter-spacing:.02em}
+.howto{color:var(--dim);font-size:11.5px;line-height:1.85;margin:8px 0 18px;padding:2px 0 2px 12px;
+  border-left:2px solid var(--line2);background:none}
+.howto b{color:var(--tx)}
 .note{color:var(--dim);font-size:11.5px;margin:8px 0 0;line-height:1.7}
-.help,.limits{background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:18px 24px;font-size:13.5px;line-height:1.88}
-.help h3{font-size:14.5px;margin:22px 0 6px;color:var(--tx)}
+.help,.limits{background:transparent;border:0;border-top:1px solid var(--line);padding:14px 2px 2px;font-size:13.5px;line-height:1.88}
+.help h3{font-family:var(--serif);font-size:17px;margin:24px 0 6px;color:var(--tx);font-weight:700}
 .help h3:first-child{margin-top:0}
 .help p{margin:6px 0}
 .help b{color:var(--tx)}
@@ -105,40 +95,36 @@ svg{display:block;width:100%;height:auto;background:var(--panel);border:1px soli
 .help th{text-align:left;white-space:nowrap}
 .help td{text-align:left;vertical-align:top}
 .help td:first-child{white-space:nowrap;color:var(--tx)}
-.help code{background:#0a0f17;border:1px solid var(--bd);padding:1px 5px;border-radius:4px;font-size:12px}
-.limits dt{color:var(--ylw);font-weight:600;margin-top:14px}
+.help code{background:var(--panel);border:1px solid var(--line);padding:1px 5px;border-radius:2px;font-size:12px}
+.limits dt{color:var(--ink);font-weight:600;margin-top:14px}
 .limits dt:first-child{margin-top:0}
 .limits dd{margin:4px 0 0;color:var(--dim);line-height:1.82}
 ul.rules{margin:0;padding-left:18px}
 ul.rules li{margin:6px 0}
-.pill{display:inline-block;padding:1px 9px;border-radius:99px;font-size:11px;margin-right:8px}
-.p-warn{background:rgba(226,172,60,.15);color:var(--ylw)}
-.p-trig{background:rgba(255,107,97,.15);color:var(--red)}
-.p-info{background:rgba(139,152,168,.15);color:var(--dim)}
-.p-sig{background:rgba(74,194,106,.15);color:var(--grn)}
+.pill{display:inline-block;padding:0 7px;border:1px solid currentColor;border-radius:2px;font-size:11px;margin-right:8px}
+.p-warn{color:var(--ylw)}.p-trig{color:var(--red)}.p-info{color:var(--dim)}.p-sig{color:var(--grn)}
 .hi{color:var(--ylw)}.hot{color:var(--red)}.ok{color:var(--grn)}
 .ok2{color:var(--grn)}.bad{color:var(--ylw)}
-.stale{margin-top:12px;padding:10px 14px;border-radius:10px;font-size:12px;
-  background:rgba(226,172,60,.10);color:var(--ylw);border:1px solid rgba(226,172,60,.28)}
-.empty{color:var(--dim);padding:16px;background:var(--panel);border:1px solid var(--bd);border-radius:12px}
+.stale{margin-top:12px;padding:10px 14px;font-size:12px;background:#f7efd7;color:#6a5600;border:1px solid #dbc58c}
+.empty{color:var(--dim);padding:16px;background:var(--panel);border:1px solid var(--line)}
 .more summary{color:var(--dim);font-size:12px;cursor:pointer;margin:8px 0 2px;user-select:none}
 .more table{margin-top:4px}
 .steps{margin:6px 0 0;padding-left:20px}
 .steps li{margin:4px 0}
-.foot{margin-top:36px;padding-top:16px;border-top:1px solid var(--bd);color:var(--dim);font-size:11.5px;line-height:1.9}
-.tipbox{position:fixed;display:none;background:#0d141e;border:1px solid var(--bd2);color:var(--tx);
-  font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:7px 10px;border-radius:8px;
-  pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+.foot{margin-top:44px;padding-top:14px;border-top:2px solid var(--ink);color:var(--dim);font-size:11.5px;line-height:1.9}
+.tipbox{position:fixed;display:none;background:#fffdf7;border:1px solid var(--line2);color:var(--tx);
+  font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:7px 10px;
+  pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:0 10px 30px rgba(30,20,0,.18)}
 @media(max-width:760px){
-  body{padding:16px 12px 48px;font-size:13.5px}
-  h1{font-size:21px}
-  h2{font-size:15px;margin:30px 0 10px}
-  th,td{padding:6px 8px;font-size:12px}
-  .grid{grid-template-columns:repeat(2,1fr)}
-  .card{padding:11px 12px}
-  .v{font-size:20px}
-  .help,.limits{padding:14px 16px}
-  .nav{flex-wrap:wrap;padding:6px 10px}
+  body{padding:0 14px 48px;font-size:13.5px}
+  h1{font-size:30px;margin-top:26px}
+  h2{font-size:19px;margin:36px 0 12px}
+  .nav{margin:0 -14px;padding:7px 14px}
+  .grid{grid-template-columns:repeat(2,1fr);gap:0 16px}
+  .v{font-size:21px}
+  .why{font-size:15px}
+  .help,.limits{padding:12px 0 0}
+  th,td{padding:6px 7px;font-size:12px}
   ul.rules{padding-left:16px}
 }
 @media print{
@@ -147,7 +133,6 @@ ul.rules li{margin:6px 0}
   h1,h2{color:#111}.sub,.foot,.n,.k,.q{color:#555}
   .card,table,svg,.help,.summary,.limits{background:#fff;border-color:#ccc}
   th,td{border-color:#ddd}
-  .badge{border:1px solid #999}
   a{color:#111 !important}
   h2{page-break-after:avoid}
   table,.help,.card{page-break-inside:avoid}
@@ -247,9 +232,9 @@ def rmp_stacked(periods, W=900, HH=210, small=False):
     for k in range(4):
         v = top * k / 3
         y = Y(v)
-        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".55"/>'
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" opacity=".55"/>'
                    % (pad_l, y, W - 8, y))
-        out.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="9" text-anchor="end">%.0f 亿</text>'
+        out.append('<text x="%d" y="%.1f" fill="var(--dim)" font-size="9" text-anchor="end">%.0f 亿</text>'
                    % (pad_l - 6, y + 3, v * 10))
     cur_i = n - 1
     for i, r in enumerate(rows):
@@ -258,27 +243,27 @@ def rmp_stacked(periods, W=900, HH=210, small=False):
         rein, rmp = r['reinvest'], r['rmp']
         if rein:
             y0 = Y(rein)
-            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="#2d6a9f"/>'
+            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="var(--chart-blue)"/>'
                        % (x, y0, w, max(Y(0) - y0, 1)))
         if rmp:
             y0 = Y(rein + rmp)
-            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="#d29922"/>'
+            out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="var(--ylw)"/>'
                        % (x, y0, w, max(Y(rein) - y0, 1)))
-            out.append('<text x="%.1f" y="%.1f" fill="#d29922" font-size="9" text-anchor="middle">%.0f</text>'
+            out.append('<text x="%.1f" y="%.1f" fill="var(--ylw)" font-size="9" text-anchor="middle">%.0f</text>'
                        % (x + w / 2, y0 - 3, rmp * 10))
         else:
-            out.append('<text x="%.1f" y="%.1f" fill="#6e7681" font-size="9" text-anchor="middle">0</text>'
+            out.append('<text x="%.1f" y="%.1f" fill="var(--mute)" font-size="9" text-anchor="middle">0</text>'
                        % (x + w / 2, Y(rein) - 3))
         lbl = r['start'][5:]
         out.append('<text x="%.1f" y="%d" fill="%s" font-size="%d" text-anchor="middle">%s</text>'
-                   % (x + w / 2, HH - pad_b + 14, '#e6edf3' if i == cur_i else '#8b949e',
+                   % (x + w / 2, HH - pad_b + 14, 'var(--tx)' if i == cur_i else 'var(--dim)',
                       9 if small else 10, lbl))
     # 图例（一行，三块，按宽度排）
-    out.append('<rect x="%d" y="%d" width="8" height="8" fill="#2d6a9f"/>' % (pad_l, 4))
-    out.append('<text x="%d" y="12" fill="#8b949e" font-size="9">再投资</text>' % (pad_l + 12))
-    out.append('<rect x="%d" y="%d" width="8" height="8" fill="#d29922"/>' % (pad_l + 62, 4))
-    out.append('<text x="%d" y="12" fill="#8b949e" font-size="9">新增 RMP</text>' % (pad_l + 74))
-    out.append('<text x="%d" y="12" fill="#6e7681" font-size="9">灰 0 = 该期暂停</text>' % (pad_l + 140))
+    out.append('<rect x="%d" y="%d" width="8" height="8" fill="var(--chart-blue)"/>' % (pad_l, 4))
+    out.append('<text x="%d" y="12" fill="var(--dim)" font-size="9">再投资</text>' % (pad_l + 12))
+    out.append('<rect x="%d" y="%d" width="8" height="8" fill="var(--ylw)"/>' % (pad_l + 62, 4))
+    out.append('<text x="%d" y="12" fill="var(--dim)" font-size="9">新增 RMP</text>' % (pad_l + 74))
+    out.append('<text x="%d" y="12" fill="var(--mute)" font-size="9">灰 0 = 该期暂停</text>' % (pad_l + 140))
     return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(out))
 
 
@@ -311,37 +296,37 @@ def chart(rows, threshold, unit_fmt=None, annotate_last=False):
     for k in range(6):
         v = peak * k / 5
         y = HH - pad_b - (v / peak) * plot_h
-        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".55"/>'
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" opacity=".55"/>'
                      % (pad_l, y, W - 8, y))
-        parts.append('<text x="2" y="%.1f" fill="#8b949e" font-size="9">%s</text>'
+        parts.append('<text x="2" y="%.1f" fill="var(--dim)" font-size="9">%s</text>'
                      % (y + 3, fmt(v)))
     for i, (d, v) in enumerate(rows):
         h = (v / peak) * plot_h
         x = pad_l + i * bw
         y = HH - pad_b - h
         if annotate_last and i == len(rows) - 1:
-            parts.append('<text x="%.1f" y="%.1f" fill="#e6edf3" font-size="10" text-anchor="end">%s</text>'
+            parts.append('<text x="%.1f" y="%.1f" fill="var(--tx)" font-size="10" text-anchor="end">%s</text>'
                          % (x + bw, y - 4, fmt(v)))
-        color = '#d29922' if v >= threshold else '#2d6a9f'
+        color = 'var(--ylw)' if v >= threshold else 'var(--chart-blue)'
         parts.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="1" fill="%s"%s/>'
                      % (x + 0.6, y, max(bw - 1.2, 1), max(h, 1), color,
                         _tip('%s\n数值：%s' % (d, fmt(v)))))
     # 零基线
-    parts.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#6e7681"/>'
+    parts.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="var(--mute)"/>'
                  % (pad_l, HH - pad_b, W - 8, HH - pad_b))
     ty = HH - pad_b - (threshold / peak) * plot_h
-    parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#d29922" '
+    parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--ylw)" '
                  'stroke-dasharray="4 4" opacity=".8"/>' % (pad_l, ty, W - 8, ty))
-    parts.append('<text x="%d" y="%.1f" fill="#d29922" font-size="9" text-anchor="end">阈值 %s</text>'
+    parts.append('<text x="%d" y="%.1f" fill="var(--ylw)" font-size="9" text-anchor="end">阈值 %s</text>'
                  % (W - 10, max(ty - 4, 12), fmt(threshold)))
-    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>'
+    parts.append('<text x="%d" y="%d" fill="var(--dim)" font-size="10">%s</text>'
                  % (pad_l, HH - 10, rows[0][0]))
-    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
+    parts.append('<text x="%d" y="%d" fill="var(--dim)" font-size="10" text-anchor="end">%s</text>'
                  % (W - 8, HH - 10, rows[-1][0]))
     return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
 
 
-def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
+def line_chart(pts, threshold=None, color='var(--acc)', yfmt='%.1f', max_n=None,
                 extra=None, names=None):
     """通用折线图：网格 + 首尾日期 + 末点数值 + 可选阈值虚线 + 可选第二条线"""
     if max_n and len(pts) > max_n:
@@ -371,15 +356,15 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
     for k in range(5):
         v = lo + (hi - lo) * k / 4
         y = Y(v)
-        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".6"/>'
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" opacity=".6"/>'
                      % (pad_l, y, W - pad_l, y))
-        parts.append('<text x="2" y="%.1f" fill="#8b949e" font-size="9">%s</text>'
+        parts.append('<text x="2" y="%.1f" fill="var(--dim)" font-size="9">%s</text>'
                      % (y + 3, yfmt % v))
     if threshold is not None:
         ty = Y(threshold)
-        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#d29922" '
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--ylw)" '
                      'stroke-dasharray="4 4"/>' % (pad_l, ty, W - pad_l, ty))
-        parts.append('<text x="%d" y="%.1f" fill="#d29922" font-size="9" text-anchor="end">阈 %s</text>'
+        parts.append('<text x="%d" y="%.1f" fill="var(--ylw)" font-size="9" text-anchor="end">阈 %s</text>'
                      % (W - pad_l - 6, ty - 4, yfmt % threshold))
     poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
     parts.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.6"/>'
@@ -418,8 +403,8 @@ def line_chart(pts, threshold=None, color='#58a6ff', yfmt='%.1f', max_n=None,
             v = elo + (ehi - elo) * k / 4
             parts.append('<text x="%d" y="%.1f" fill="%s" font-size="9" text-anchor="end">%s</text>'
                          % (W - 2, EY(v) + 3, ec, yfmt % v))
-    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, pts[0][0]))
-    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
+    parts.append('<text x="%d" y="%d" fill="var(--dim)" font-size="10">%s</text>' % (pad_l, HH - 8, pts[0][0]))
+    parts.append('<text x="%d" y="%d" fill="var(--dim)" font-size="10" text-anchor="end">%s</text>'
                  % (W - pad_l, HH - 8, lx))
     return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
 
@@ -455,12 +440,12 @@ def multi_line(series_list, max_n=120):
     for k in range(5):
         v = lo + (hi - lo) * k / 4
         y = Y(v)
-        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#30363d" opacity=".6"/>'
+        parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--line)" opacity=".6"/>'
                      % (pad_l, y, W - pad_l, y))
-        parts.append('<text x="2" y="%.1f" fill="#8b949e" font-size="9">%.0f</text>'
+        parts.append('<text x="2" y="%.1f" fill="var(--dim)" font-size="9">%.0f</text>'
                      % (y + 3, v))
     # 基准线 100
-    parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#6e7681" stroke-dasharray="3 3"/>'
+    parts.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--mute)" stroke-dasharray="3 3"/>'
                  % (pad_l, Y(100), W - pad_l, Y(100)))
     for label, color, pts in out:
         poly = ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, (_, v) in enumerate(pts))
@@ -469,7 +454,7 @@ def multi_line(series_list, max_n=120):
     segs = ''.join('<tspan fill="%s">%s %.0f</tspan>%s'
                    % (color, label, pts[-1][1], '　' if i < len(out) - 1 else '')
                    for i, (label, color, pts) in enumerate(out))
-    parts.append('<text x="%d" y="12" font-size="10" text-anchor="end" fill="#8b949e">末值 %s</text>'
+    parts.append('<text x="%d" y="12" font-size="10" text-anchor="end" fill="var(--dim)">末值 %s</text>'
                  % (W - pad_l - 6, segs))
     # 悬停热区：同一天三资产归一化值
     base_dates = [d for d, _ in out[0][2]]
@@ -487,8 +472,8 @@ def multi_line(series_list, max_n=120):
                      % (X(i) - step2 / 2, max(step2, 1), HH - pad_b - 14, _tip('\n'.join(lines))))
     d0 = out[0][2][0][0]
     d1 = out[0][2][-1][0]
-    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10">%s</text>' % (pad_l, HH - 8, d0))
-    parts.append('<text x="%d" y="%d" fill="#8b949e" font-size="10" text-anchor="end">%s</text>'
+    parts.append('<text x="%d" y="%d" fill="var(--dim)" font-size="10">%s</text>' % (pad_l, HH - 8, d0))
+    parts.append('<text x="%d" y="%d" fill="var(--dim)" font-size="10" text-anchor="end">%s</text>'
                  % (W - pad_l, HH - 8, d1))
     return '<svg viewBox="0 0 %d %d">%s</svg>' % (W, HH, ''.join(parts))
 
@@ -505,27 +490,27 @@ def status_band(daily, max_n=90, srf_abs=20e9, spread_abs=10.0):
         if r.get('sofr') is not None and r.get('iorb') is not None:
             sp = (r['sofr'] - r['iorb']) * 100
         if srf >= srf_abs and (sp is not None and sp >= spread_abs):
-            c = '#f85149'
+            c = 'var(--red)'
         elif srf >= srf_abs:
-            c = '#d29922'
+            c = 'var(--ylw)'
         elif sp is not None and sp >= spread_abs:
-            c = '#d29922'
+            c = 'var(--ylw)'
         else:
-            c = '#2d6a9f'
+            c = 'var(--chart-blue)'
         sp_txt = ('%.1fbp' % sp) if sp is not None else '—'
-        state = {'#f85149': '双重告警', '#d29922': 'SRF/利差告警', '#2d6a9f': '平静'}[c]
+        state = {'var(--red)': '双重告警', 'var(--ylw)': 'SRF/利差告警', 'var(--chart-blue)': '平静'}[c]
         cells.append('<rect x="%.1f" y="10" width="%.1f" height="16" rx="2" fill="%s" opacity=".85"%s/>'
                      % (4 + len(cells) * 10, 8.0, c,
                         _tip('%s\nSRF %.1f 亿 · 利差 %s\n状态：%s' % (d, srf / 1e8, sp_txt, state))))
     W = max(900, len(cells) * 10 + 12)
     d0, d1 = (days[0], days[-1]) if days else ('', '')
-    leg = ('<text x="12" y="60" font-size="9" fill="#8b949e">%s</text>'
-           '<text x="%d" y="60" font-size="9" fill="#8b949e" text-anchor="end">%s</text>'
+    leg = ('<text x="12" y="60" font-size="9" fill="var(--dim)">%s</text>'
+           '<text x="%d" y="60" font-size="9" fill="var(--dim)" text-anchor="end">%s</text>'
            % (d0, W - 6, d1))
-    leg += ('<text x="12" y="44" font-size="9" fill="#8b949e">'
-           '<tspan fill="#2d6a9f">■</tspan> 平静　'
-           '<tspan fill="#d29922">■</tspan> SRF/利差告警　'
-           '<tspan fill="#f85149">■</tspan> 双重告警　'
+    leg += ('<text x="12" y="44" font-size="9" fill="var(--dim)">'
+           '<tspan fill="var(--chart-blue)">■</tspan> 平静　'
+           '<tspan fill="var(--ylw)">■</tspan> SRF/利差告警　'
+           '<tspan fill="var(--red)">■</tspan> 双重告警　'
            '（每天一列，近 %d 个交易日，按数据回算）</text>' % len(days))
     return '<svg viewBox="0 0 %d 66">%s%s</svg>' % (W, ''.join(cells), leg)
 
@@ -565,7 +550,7 @@ def render(series, state, cfg, result):
         '<div class="card"><div class="k">净流动性代理 NL（Fed−TGA−RRP）</div><div class="v">%s</div>'
         '<div class="n">4 周 %s · 13 周 %s · 数据日 %s</div></div>'
         '<div class="card"><div class="k">金融条件 NFCI / ANFCI</div><div class="v">%s</div>'
-        '<div class="n">4 周变化 %s · 数据日 %s　<span style="color:#8b949e">&lt;0 = 比历史平均松</span></div></div>'
+        '<div class="n">4 周变化 %s · 数据日 %s　<span style="color:var(--dim)">&lt;0 = 比历史平均松</span></div></div>'
         '<div class="card"><div class="k">准备金需求弹性 RDE</div><div class="v">%s</div>'
         '<div class="n">95%% 区间 %s → %s · %s</div></div></div>'
     ) % (
@@ -676,7 +661,7 @@ def render(series, state, cfg, result):
         if r.get('sofr') is not None and r.get('iorb') is not None:
             spread_pts.append((d, round((r['sofr'] - r['iorb']) * 100, 1)))
     spread_chart = line_chart(spread_pts, threshold=cfg['spread_stress_bp'],
-                              color='#58a6ff', yfmt='%+.1f', names=('SOFR−IORB',))
+                              color='var(--acc)', yfmt='%+.1f', names=('SOFR−IORB',))
 
     prices = series.get('prices') or {}
 
@@ -696,9 +681,9 @@ def render(series, state, cfg, result):
     def pp(field, n=120):
         ds = sorted(dd for dd in prices if prices[dd].get(field) is not None)
         return [(dd, prices[dd][field]) for dd in ds[-n:]]
-    asset_chart = multi_line([('黄金', '#d29922', pp('gold')),
-                              ('BTC', '#58a6ff', pp('btc')),
-                              ('纳指100', '#8b949e', pp('ndx'))])
+    asset_chart = multi_line([('黄金', 'var(--ylw)', pp('gold')),
+                              ('BTC', 'var(--acc)', pp('btc')),
+                              ('纳指100', 'var(--dim)', pp('ndx'))])
 
     band_chart = status_band(daily, 90, cfg['srf_stress_abs'], cfg['spread_stress_bp'])
 
@@ -706,8 +691,8 @@ def render(series, state, cfg, result):
                if weekly[d].get('reserves') is not None][-36:]
     tga_pts = [(d, weekly[d]['tga'] / 1e12) for d in wkeys
                if weekly[d].get('tga') is not None][-36:]
-    week_line = line_chart(res_pts, None, '#d29922', '%.2f',
-                           extra=[('#58a6ff', tga_pts)], names=('准备金（万亿）', 'TGA（万亿）'))
+    week_line = line_chart(res_pts, None, 'var(--ylw)', '%.2f',
+                           extra=[('var(--acc)', tga_pts)], names=('准备金（万亿）', 'TGA（万亿）'))
 
     bills_pts = []
     prev_b = None
@@ -854,9 +839,9 @@ def render(series, state, cfg, result):
             '<div class="note">黄金、BTC、纳指只看价格，不参与判灯。红灯之后，看金有没有先跑过币（海耶斯说真到那一步，金先动）；'
             '平时就看金、币有没有先跑过纳指（背离信号，绿标）。这里只摆证据，不下结论。</div>',
             '<h3 class="cap">金/币/纳指近 120 日走势（起点=100）　'
-            '<span style="color:#d29922">■</span> 黄金　'
-            '<span style="color:#58a6ff">■</span> BTC　'
-            '<span style="color:#8b949e">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
+            '<span style="color:var(--ylw)">■</span> 黄金　'
+            '<span style="color:var(--acc)">■</span> BTC　'
+            '<span style="color:var(--dim)">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
             asset_chart,
             howto('<b>KRE（区域银行 ETF）</b>是美国中小银行的股价篮子。资金紧的时候它通常最先扛不住——2023 年硅谷银行那回，就是准备金被抽干、KRE 先跌。'
                   '所以把它放在确认层：KRE 创新低＋SRF 放量，比光看 SRF 靠谱。'
@@ -891,8 +876,8 @@ def render(series, state, cfg, result):
 
             '<h2>四、周度（H.4.1 / SOMA）</h2>',
             '<h3 class="cap">准备金与 TGA（近 36 周）　'
-            '<span style="color:#d29922">■</span> 准备金（左轴）　'
-            '<span style="color:#58a6ff">■</span> TGA（右轴）</h3>', week_line,
+            '<span style="color:var(--ylw)">■</span> 准备金（左轴）　'
+            '<span style="color:var(--acc)">■</span> TGA（右轴）</h3>', week_line,
             '<h3 class="cap">SOMA 短债周增（单位亿，虚线=150 亿触发线，与判灯同口径折算）</h3>', bills_chart,
             howto('这两张图是<b>周频</b>的。准备金和 TGA 看系统里的钱、财政部的账户——钱进了 TGA，就是从银行抽水；'
                   '短债周增看联储手里的短债一周多了多少（≥150 亿才算在买）。'
@@ -922,7 +907,7 @@ def render(series, state, cfg, result):
                howto('各家发布节奏不一样：SRF、SOFR 是日频，H.4.1 是周频，FOMC 点阵图一年就 4 次。'
                      '落后天数按今天算；周频或公告制的源落后几天很正常，标黄只提醒你这数不是今天的。')),
             '<div class="help"><h3 class="cap">数据血缘（从原始接口到页面读数）</h3>%s'
-            '<p class="q" style="color:#8b949e">每个数字都能沿这张表回溯到官方接口；'
+            '<p class="q" style="color:var(--dim)">每个数字都能沿这张表回溯到官方接口；'
             '观测日 ≠ 发布时间（H.4.1 周四发布的是周三的数据）。</p></div>' % lineage_block(),
             '<h2>十、已知局限（这些不是 bug，是数据和方法本身的边界）</h2>', limits_block(),
             '<h2>十一、方法与出处</h2>', method_block(cfg)]
@@ -1008,13 +993,13 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
         return mt + (hi - rate) / (hi - lo) * (H - mt - mb)
 
     out = ['<svg viewBox="0 0 %d %d">' % (W, H),
-           '<rect x="0" y="0" width="%d" height="%d" fill="#161b22"/>' % (W, H),
-           '<text x="%d" y="12" fill="#8b949e" font-size="10">联邦基金利率中点（%%）</text>'
+           '<rect x="0" y="0" width="%d" height="%d" fill="var(--panel)"/>' % (W, H),
+           '<text x="%d" y="12" fill="var(--dim)" font-size="10">联邦基金利率中点（%%）</text>'
            % ml]
     # 列底纹，方便分列
     for ci in range(len(years)):
         if ci % 2:
-            out.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="#ffffff" opacity="0.02"/>'
+            out.append('<rect x="%.1f" y="%d" width="%.1f" height="%d" fill="#000000" opacity="0.03"/>'
                        % (ml + cw * ci, mt - 6, cw, H - mt - mb + 6))
     # 网格 + 刻度（每 0.25 一条细线，每 0.5 一个标签）
     r = lo
@@ -1023,17 +1008,17 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
         major = abs(r * 2 - round(r * 2)) < 1e-9
         out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="%s" stroke-width="1" '
                    'stroke-dasharray="%s" opacity="%.2f"/>'
-                   % (ml, y, W - mr, y, '#8b949e', '0' if major else '2 3', 0.35 if major else 0.18))
+                   % (ml, y, W - mr, y, 'var(--dim)', '0' if major else '2 3', 0.35 if major else 0.18))
         if major:
-            out.append('<text x="%d" y="%.1f" fill="#8b949e" font-size="11" text-anchor="end">%.2f%%</text>'
+            out.append('<text x="%d" y="%.1f" fill="var(--dim)" font-size="11" text-anchor="end">%.2f%%</text>'
                        % (ml - 8, y + 4, r))
         r += 0.25
     # 当前利率虚线
     if cur_mid:
         y = y_of(cur_mid)
-        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="#f0883e" '
+        out.append('<line x1="%d" y1="%.1f" x2="%d" y2="%.1f" stroke="var(--chart-amber)" '
                    'stroke-width="1.2" stroke-dasharray="6 4" opacity="0.9"/>' % (ml, y, W - mr, y))
-        out.append('<text x="%d" y="%.1f" fill="#f0883e" font-size="11" text-anchor="end">当前 %.3f%%</text>'
+        out.append('<text x="%d" y="%.1f" fill="var(--chart-amber)" font-size="11" text-anchor="end">当前 %.3f%%</text>'
                    % (W - mr, y - 5, cur_mid))
     # 每列：同利率的点横排
     for ci, (key, label) in enumerate(years):
@@ -1052,16 +1037,16 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
                 if cur_mid is not None and rate > cur_mid + 0.05:
                     col, op = '#ff7b72', 0.85          # 高于当前：鹰
                 elif cur_mid is not None and rate < cur_mid - 0.05:
-                    col, op = '#3fb950', 0.85          # 低于当前：鸽
+                    col, op = 'var(--grn)', 0.85          # 低于当前：鸽
                 else:
-                    col, op = '#58a6ff', 0.95          # 等于当前
+                    col, op = 'var(--acc)', 0.95          # 等于当前
                 out.append('<circle cx="%.1f" cy="%.1f" r="3.3" fill="%s" opacity="%.2f"%s/>'
                            % (x0 + i * step, y, col, op,
                               _tip('%s 年 · 一位委员的利率中点预测：%.3f%%' % (label, rate))))
         # 上次 SEP 的中位（灰色短横线）
         if prev and prev.get(key) is not None:
             yp = y_of(float(prev[key]))
-            out.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#e6edf3" '
+            out.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="var(--tx)" '
                        'stroke-width="2.5" opacity="0.55"/>' % (cx - 26, yp, cx + 26, yp))
         # 中位标记（SEP 上报值四舍五入到 0.1；和点阵实际值不一致时并列标出）
         if m is not None:
@@ -1069,28 +1054,28 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
             lab = '中位 %.2f%%' % m
             if dm is not None and abs(dm - m) > 0.01:
                 lab += '（点阵 %.3f%%）' % dm
-            out.append('<text x="%.1f" y="%d" fill="#e6edf3" font-size="11" text-anchor="middle">%s</text>'
+            out.append('<text x="%.1f" y="%d" fill="var(--tx)" font-size="11" text-anchor="middle">%s</text>'
                        % (cx, H - mb + 18, lab))
-        out.append('<text x="%.1f" y="%d" fill="#8b949e" font-size="12" text-anchor="middle">%s</text>'
+        out.append('<text x="%.1f" y="%d" fill="var(--dim)" font-size="12" text-anchor="middle">%s</text>'
                    % (cx, H - mb + 36, label))
     # 图例
     # 图例：两行，位置按文字宽度动态排，避免重叠
     def tw(txt, size=10):
         return sum((size if ord(ch) > 127 else size * 0.56) for ch in txt)
 
-    out.append('<circle cx="%d" cy="%d" r="3.3" fill="#58a6ff"/>' % (ml + 4, 28))
-    out.append('<text x="%d" y="32" fill="#8b949e" font-size="10">每个点 = 一位委员的预测'
+    out.append('<circle cx="%d" cy="%d" r="3.3" fill="var(--acc)"/>' % (ml + 4, 28))
+    out.append('<text x="%d" y="32" fill="var(--dim)" font-size="10">每个点 = 一位委员的预测'
                '（19 位 × 5 年 = 95，重合叠在一起，可见 %d 个）</text>' % (ml + 12, len(pts)))
     x = ml + 4
     for color, label, dash in (('#ff7b72', '高于当前', None),
-                               ('#3fb950', '低于当前', None),
-                               ('#8b949e', '上次 SEP 中位', True)):
+                               ('var(--grn)', '低于当前', None),
+                               ('var(--dim)', '上次 SEP 中位', True)):
         if dash:
             out.append('<line x1="%d" y1="45" x2="%d" y2="45" stroke="%s" stroke-width="2" opacity="0.75"/>'
                        % (x, x + 12, color))
         else:
             out.append('<circle cx="%d" cy="45" r="3.3" fill="%s" opacity="0.85"/>' % (x + 6, color))
-        out.append('<text x="%d" y="49" fill="#8b949e" font-size="10">%s</text>' % (x + 16, label))
+        out.append('<text x="%d" y="49" fill="var(--dim)" font-size="10">%s</text>' % (x + 16, label))
         x += 16 + tw(label) + 24
     out.append('</svg>')
     return ''.join(out)
@@ -1306,7 +1291,7 @@ def hayes_checklist(series, m, cfg):
         ck.append(('BTC 守住他说的 4.1 万底', m['btc_px'] > 41000, '现价 $%.0f' % m['btc_px']))
     if not ck:
         return ''
-    rows = ''.join('<li><span class="pill %s">%s</span>%s <span style="color:#8b949e">（%s）</span></li>'
+    rows = ''.join('<li><span class="pill %s">%s</span>%s <span style="color:var(--dim)">（%s）</span></li>'
                    % ('p-sig' if ok else 'p-warn', '✓' if ok else '✗', name, H.escape(note))
                    for name, ok, note in ck)
     return ('<p><b>海耶斯入场条件清单（自动核对）</b>'
@@ -1322,7 +1307,7 @@ def hayes_window(series, m, cfg):
     hay_html = ''
     if hay:
         hrows = ''.join(
-            '<li><span style="color:#8b949e">%s</span> <b>[%s]</b> %s</li>'
+            '<li><span style="color:var(--dim)">%s</span> <b>[%s]</b> %s</li>'
             % (H.escape(i.get('time', '')), H.escape(i.get('src', '')),
                ('<a href="%s">%s</a>' % (H.escape(i['url']), H.escape(i['text']))
                 if i.get('url') else H.escape(i.get('text', ''))))
@@ -1355,11 +1340,11 @@ def hayes_window(series, m, cfg):
                        for o in (pos.get('ops') or [])[:4])
         _addr = (pos.get('addresses') or ['—'])[0]
         pos_html = ('<p style="margin-top:10px"><b>他的持仓 / 近期买入（链上，6 小时更新）</b>'
-                    '　<span style="color:#8b949e">地址 %s…%s</span></p>'
+                    '　<span style="color:var(--dim)">地址 %s…%s</span></p>'
                     '<div class="tblwrap"><table><tr><th>代币</th><th>链上余额</th>'
                     '<th>Lookonchain 汇总（最新一条）</th></tr>%s</table></div>'
                     '<ul class="rules">%s</ul>'
-                    '<p class="q" style="color:#8b949e">口径：UNI/ENA 余额直接读以太坊链上（公共 RPC）；'
+                    '<p class="q" style="color:var(--dim)">口径：UNI/ENA 余额直接读以太坊链上（公共 RPC）；'
                     'HYPE/ZEC 等非 ERC-20 只能靠 Lookonchain 的新闻口径，不是完整持仓。'
                     '只覆盖它追踪到的地址，不代表他的全部资产。</p>'
                     % (H.escape(_addr[:6]), H.escape(_addr[-4:]), ''.join(_rows), _ops or '<li>暂无</li>'))
@@ -1379,7 +1364,7 @@ def hayes_window(series, m, cfg):
                pct(v.get('ret20')), pct(v.get('ret60')), pct(v.get('since_1212')))
             for sym, v in ((k, _st[k]) for k in ('ZEC', 'HYPE', 'UNI', 'ENA') if k in _st))
         _tbl = ('<p style="margin-top:10px"><b>他的四匹马（12-12 他点名 doubled 的四个标的）</b>'
-                '　<span style="color:#8b949e">现价与涨跌，用来看「他跟了之后有没有走出来」</span></p>'
+                '　<span style="color:var(--dim)">现价与涨跌，用来看「他跟了之后有没有走出来」</span></p>'
                 '<div class="tblwrap"><table><tr><th>代币</th><th>现价</th><th>20 日</th>'
                 '<th>60 日</th><th>自 12-12 加倍以来</th></tr>%s</table></div>' % _rows)
         if hay_html:
@@ -1397,7 +1382,7 @@ def hayes_window(series, m, cfg):
         rmp_html = ('<p style="margin-top:10px"><b>RMP 官方计划（纽约联储操作周期表）</b>：'
                     '<b>%s — %s</b>　计划再投资 <b>%.0f 亿美元</b> + 额外 RMP <b>%.0f 亿美元</b>；'
                     '上期（%s—%s）RMP 为 %.0f 亿%s。'
-                    '<span style="color:#8b949e">——RMP 是「新增」购买，再投资只是到期续买；'
+                    '<span style="color:var(--dim)">——RMP 是「新增」购买，再投资只是到期续买；'
                     '两者的比例才是判断扩表力度的关键。已执行结果见下表/资金面图。</span></p>'
                     % (H.escape(per.get('start') or ''), H.escape(per.get('end') or ''),
                        (per.get('reinvest') or 0) * 10, (per.get('rmp') or 0) * 10,
@@ -1423,7 +1408,7 @@ def hayes_window(series, m, cfg):
                  '计划 %.0f 亿 → 已执行 %s）；'
                  '③ SOMA 短债净变化 <b>%s</b>（周；已含到期再投资）；'
                  '④ 准备金周变化 <b>%s</b>。'
-                 '<span style="color:#8b949e">——「已公布」只是排期，不等于钱已经进系统；'
+                 '<span style="color:var(--dim)">——「已公布」只是排期，不等于钱已经进系统；'
                  '「准备金变化」才是最接近真实流动性的那一格。</span></p>'
                  % ('是' if per.get('rmp') else '否',
                     len(_exec_ops), yi(_exec_amt) if _exec_amt else '—',
@@ -1435,7 +1420,7 @@ def hayes_window(series, m, cfg):
     if tsy7 is not None:
         rmp_html += ('<p style="margin-top:6px"><b>已执行短债购买（结果口径，含再投资）</b>：'
                      '近 7 天 %d 笔、合计 %s；最近一笔 %s %s。'
-                     '<span style="color:#8b949e">12-15 首场（上限 42 亿）已全额成交 = 本期 RMP 的第一笔执行；'
+                     '<span style="color:var(--dim)">12-15 首场（上限 42 亿）已全额成交 = 本期 RMP 的第一笔执行；'
                      '日常单笔 ≤ 100 亿的购买也含再投资滚动，是否 RMP 要看 NY Fed 的操作日程。'
                      '超 100 亿的单笔会自动提醒。</span></p>'
                      % (tsy_n, yi(tsy7) if tsy7 else '—',
@@ -1521,9 +1506,9 @@ def summary_block(result, cfg):
     hayes_note = ''
     _hs = m.get('hayes_signal')
     if _hs:
-        hayes_note = ('<div class="stale" style="margin:0 0 10px;border-color:#3fb950;color:#3fb950">'
+        hayes_note = ('<div class="stale" style="margin:0 0 10px;border-color:var(--grn);color:var(--grn)">'
                       '🟢 <b>他动手了</b>：%s（%s）「%s」——%s。'
-                      '<span style="color:#8b949e">这是他自己的仓位，不是联储信号。'
+                      '<span style="color:var(--dim)">这是他自己的仓位，不是联储信号。'
                       '当时 5 条清单还差两条（①②），他照样下手了。'
                       '这份清单讲的是他怎么想，不是他要等的条件。</span></div>'
                       % (H.escape(_hs.get('time') or '—'), H.escape(_hs.get('src') or '—'),
@@ -1657,7 +1642,7 @@ def help_block(m, cfg):
              mark(step1)),
             ('② 联储不再加息',
              '最近一次：%s' % (act or '数据不足'),
-             mark(step2a) if step2a is not None else '<span style="color:#8b949e">—</span>'),
+             mark(step2a) if step2a is not None else '<span style="color:var(--dim)">—</span>'),
             ('③ 联储恢复买债（RMP）', rmp_txt, mark(rmp_on)),
             ('④ 股市逼宫（纳指破 3 月低点）',
              ('纳指 %.0f，距逼宫线 %+.0f%%' % (ndx, gap)) if gap is not None else '—', mark(step3)),
@@ -1747,7 +1732,7 @@ def usage_block(m, cfg):
 <p><b>几点更新：</b>SRF 每晚北京 21:30 左右出（夏令时 20:30），SOFR 第二天早上出。准备金、TGA、短债跟着 H.4.1 每周四更新。脚本每 2 小时拉一次，页面每 5 分钟跳一次——最坏也就晚 2 小时多。</p>
 <p><b>什么时候会响：</b>灯变了，或者冒出一条新规则。平时没声，响了就是有事。</p>
 <p><b>想把阈值调松调紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的；能改哪些键看 <code>liqmon.py</code> 的 <code>DEFAULTS</code>（不止下面三个）。单位是美元 / bp，下一轮自动生效：</p>
-<pre style="background:#0d1117;border:1px solid #30363d;border-radius:8px;padding:10px;overflow:auto">{
+<pre style="background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto">{
   "srf_stress_abs": 20000000000,
   "spread_stress_bp": 10,
   "bills_purchase_wow": 15000000000
