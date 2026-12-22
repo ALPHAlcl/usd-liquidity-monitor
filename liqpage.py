@@ -1246,10 +1246,10 @@ def render(series, state, cfg, result):
     head += ('<div class="sub">数据日 %s（美东） · 生成于 %s 北京时间 · 只在状态变化时推送 %s%s</div>'
              % (H.escape(str(result.get('data_date') or '—')), now, lag_txt,
                 ('　·　关键数据最旧到 <b>%s</b>' % H.escape(_oldest)) if _oldest else '')) + stale
-    head += ('<div class="why"><b>记录一下：美联储什么时候会重新下场买短债（RMP）。</b>'
-             '海耶斯的剧本是：钱先紧，股市被逼到墙角，联储认怂——停加息、恢复买债——然后黄金先涨、币跟上、股票最后。'
-             '这页把 7 个指标、6 条规则、一盏灯做成能查的数字；他说的 5 个入场条件逐条对，他本人有没有动手也记着。'
-             '<br>第一次看，先读下面的「结论」。术语不懂，翻「缩写小抄」。</div>')
+    head += ('<div class="why"><b>记一下：美联储什么时候会重新下场买短债（RMP）。</b>'
+             '海耶斯那套说法：钱先紧，股市跌到逼宫，联储认怂（停加息 + 恢复买债），然后黄金先涨、币跟上、股票最后。'
+             '这页有 7 个指标、6 条规则、一盏灯，数都能查；他说的 5 个入场条件逐条对着，他本人有没有动手也记着。'
+             '<br>第一次来，先看下面「结论」。术语不懂，翻「缩写小抄」。</div>')
     head += ('<div class="howto" style="margin:10px 0 0">读的顺序：'
              '结论 → 一、当前状态 → 海耶斯窗口 → 二、资金面图 → 七、看不懂？三分钟看完。'
              '术语卡住就跳去「缩写小抄」。</div>')
@@ -1316,70 +1316,64 @@ def render(series, state, cfg, result):
 
     body = [summary_block(result, cfg), SKY_HTML,
             '<h2>一、当前状态</h2>', cards,
-            howto('这七张卡，从左往右看：<b>SRF</b> 有没有人抢着借钱；<b>SOFR−IORB</b> 借钱比存美联储贵多少；'
-                  '<b>短债周增</b> 联储自己下场买了没有；<b>准备金 / RRP</b> 池子里还剩多少水。每张卡下面那行小字就是读数线。'
-                  '「准备金 3.00 万亿」只是一条观察线，不是缺钱的判决书。真正管这个的是纽约联储的 RDE（准备金需求弹性）：'
-                  '它的 95% 区间还包着 0，说明准备金对利率还没什么推力，银行体系仍是 abundant（充裕）。'
-                  '三档别混：abundant → ample（开始有反应）→ scarce（需求曲线变陡）。RDE 显著，最多说明「可能进了 ample」，不等于 scarce；'
-                  '而且它是研究估计，不是联储的官方判定。'
-                  '净流动性 = 美联储总资产 − TGA − ON RRP，是「系统里相对可用的钱」的代理，不是可投资的现金总量。'
-                  '看它变快变慢，比看它有多高有用——低位回升，往往是拐点前兆。'
-                  'NFCI / ANFCI 是芝加哥联储的金融条件指数，负的比历史平均松，正的偏紧。'), fresh_html, asset_cards,
-            '<div class="note">黄金、BTC、纳指只看价格，不参与判灯。红灯之后，看金有没有先跑过币（海耶斯说真到那一步，金先动）；'
-            '平时就看金、币有没有先跑过纳指（背离信号，绿标）。这里只摆证据，不下结论。</div>',
+            howto('从左往右：<b>SRF</b> 有没有人借不到钱；<b>SOFR−IORB</b> 借钱比存美联储贵多少；'
+                  '<b>短债周增</b> 联储自己下手没有；<b>准备金 / RRP</b> 池里还剩多少。卡下面那行小字是读数线。'
+                  '「准备金 3.00 万亿」是观察线，不是判决书。真正管这个的是纽约联储的 RDE（准备金需求弹性）：'
+                  '95% 区间还包着 0，说明准备金对利率还没什么推力，银行体系还是 abundant（充裕）。'
+                  'abundant → ample（开始有反应）→ scarce（需求曲线变陡）三档别混，RDE 显著最多说明「可能进了 ample」，也不是官方判定。'
+                  '净流动性 = 美联储总资产 − TGA − ON RRP，是代理数，不是能花的现金；看它变快变慢，比看高低有用。'
+                  'NFCI / ANFCI 负=比历史平均松，正=偏紧。'), fresh_html, asset_cards,
+            '<div class="note">黄金、BTC、纳指只看价，不参与判灯。红灯之后看金有没有先跑过币（海耶斯说真到那步，金先动）。'
+            '平时看金、币有没有先跑过纳指（背离信号，绿标）。</div>',
             '<h3 class="cap">金/币/纳指近 120 日走势（起点=100）　'
             '<span style="color:var(--ylw)">■</span> 黄金　'
             '<span style="color:var(--acc)">■</span> BTC　'
-            '<span style="color:var(--dim)">■</span> 纳指100　<span style="font-weight:400">——谁先抬头，一眼看「金先动」</span></h3>',
+            '<span style="color:var(--dim)">■</span> 纳指100　<span style="font-weight:400">谁先抬头，一眼就知道</span></h3>',
             asset_chart,
-            howto('<b>KRE（区域银行 ETF）</b>是美国中小银行的股价篮子。资金紧的时候它通常最先扛不住——2023 年硅谷银行那回，就是准备金被抽干、KRE 先跌。'
-                  '所以把它放在确认层：KRE 创新低＋SRF 放量，比光看 SRF 靠谱。'
-                  '三条线都按「120 天前 = 100」折算，比的是<b>涨跌幅</b>不是价格。看最右边三条线有没有分家，就知道「金先动、币跟上、股票最后」有没有在发生。'
-                  '鼠标停在图上，能看到任意一天的数值。'),
+            howto('<b>KRE</b> 是美国中小银行的股价篮子。钱一紧，它通常先跌（2023 硅谷银行那回就是）。'
+                  '所以放在确认层：KRE 创新低 + SRF 放量，比只看 SRF 靠谱。'
+                  '三条线都是「120 天前 = 100」，比的是涨跌。鼠标悬停看每天的数值。'),
             hayes_window(series, m, cfg),
             '<h2>二、资金面图</h2>',
             '<h3 class="cap">SRF 每日用量（近 60 个交易日；橙柱 = 超过 200 亿挤压线）</h3>', svg,
-            howto('每根柱子是那天银行从美联储应急窗口借了多少钱。忽然变高（尤其是橙色的），'
-                  '说明有人正常渠道借不到钱、只能找联储；过两天又掉下去，那只是过桥，不是放水。悬停能看到具体金额。'),
+            howto('每根柱子 = 那天银行从联储应急窗口借了多少。突然冒尖（尤其橙色）就是有人正常渠道借不到钱；'
+                  '两天又掉回去的只是过桥，别当放水。悬停看具体金额。'),
             '<h3 class="cap">SOFR − IORB 利差（近 60 个交易日，虚线=10bp 阈值）</h3>', spread_chart,
-            howto('SOFR 是拿国债抵押借钱的利率；IORB 是把钱存在美联储拿的利息。'
-                  '差得越大，说明市场缺钱、有人肯出高价借。<b>虚线 10bp 是警戒线</b>，在 0 附近打转就是资金面平静。'),
+            howto('SOFR = 拿国债抵押借钱的利率，IORB = 钱存美联储的利息。差得越大，市场越缺钱。'
+                  '<b>虚线 10bp 是警戒线</b>，在 0 附近晃就是资金面平静。'),
             '<h3 class="cap">RMP 官方计划 · 每个操作周期（蓝=再投资/到期续买，橙=新增 RMP；'
             '灰横线=该期 RMP 为 0；最右为 12/14 起的新周期）</h3>', rmp_plan_chart,
-            howto('蓝柱是到期再投资——旧债到期再买，<b>不增加</b>资产负债表；橙柱是<b>新增</b> RMP 购买，这才是扩表。'
-                  '柱子上方的数字是新增金额；灰「0」= 那一期暂停。看橙柱有没有亮起来、亮多大。'),
+            howto('蓝柱 = 到期的旧债再买（不扩表）；橙柱 = <b>新增</b> RMP（这才是扩表）。'
+                  '柱上的数字是新增金额，灰「0」= 那期暂停。看橙柱亮了没、多高。'),
             '<h3 class="cap">已执行短债购买（结果口径，含到期再投资；蓝柱=日常滚动，'
             '橙柱=单笔 ≥100 亿）</h3>', rmp_chart,
-            howto('每根柱是纽约联储<b>实际成交</b>的一笔短债购买，一般比计划晚一个周期。'
-                  '日常 17–36 亿的多是到期续买；越过橙色 100 亿线，才可能是新增。'),
+            howto('每根柱 = 纽约联储<b>实际成交</b>的一笔短债购买，通常比计划晚一个周期。'
+                  '17–36 亿的多是到期续买；过了 100 亿才可能是新增。'),
             '<h3 class="cap">近 90 个交易日状态带（每天一列。只用 SRF 峰值与利差回算，不含买债和逼宫，历史颜色不等于当天的灯）</h3>', band_chart,
             '<h2>三、日度明细</h2>',
-            '<div class="note">看数字前先说四件事。① SRF 一天两场（美东 8:15 / 13:30），'
-            '北京时间晚上看到的多半只是上午场（会标「仅上午场」），完整数要等下午场（北京次日 1:30 左右）。'
-            '② SOFR 是纽约联储<b>下一个交易日</b>才发的，所以最新一行常常只有 SRF、没有 SOFR 和利差——这是节奏，不是缺数'
-            '（周五的 SOFR 要等下周一）。③ 周末没有 SRF 操作，表里也没有周末的行。④ 黄色 = 超过 200 亿挤压线。%s</div>' % tail,
+            '<div class="note">先说几个规矩。SRF 一天两场（美东 8:15 / 13:30），北京晚上看到的经常只是上午场'
+            '（会标「仅上午场」），全天数要等次日 1:30 左右。SOFR <b>下一个交易日</b>才发，所以最新一行常常只有 SRF、'
+            '没有 SOFR；周五的 SOFR 得等下周一。周末不操作，也没有行。黄色 = 过了 200 亿挤压线。%s</div>' % tail,
             daily_tables,
-            howto('一行是一个交易日。<b>SRF</b>：当天从联储应急窗口借了多少。<b>SOFR / IORB</b>：隔夜利率（SOFR 晚一天，最新一行常空着）。'
-                  '<b>利差</b> = SOFR − IORB，正的说明市场比存美联储贵。<b>RRP</b>：货币基金停在美联储的闲钱，越低缓冲越少。'
-                  '橙色数字 = 超过挤压线。'),
+            howto('一行 = 一个交易日。<b>SRF</b>：当天从应急窗口借了多少。<b>SOFR / IORB</b>：隔夜利率（SOFR 晚一天，最新行常空）。'
+                  '<b>利差</b> = SOFR − IORB，正的就是市场比存美联储贵。<b>RRP</b>：货币基金停在美联储的闲钱。橙色 = 过了挤压线。'),
 
             '<h2>四、周度（H.4.1 / SOMA）</h2>',
             '<h3 class="cap">准备金与 TGA（近 36 周）　'
             '<span style="color:var(--ylw)">■</span> 准备金（左轴）　'
             '<span style="color:var(--acc)">■</span> TGA（右轴）</h3>', week_line,
             '<h3 class="cap">SOMA 短债周增（单位亿，虚线=150 亿触发线，与判灯同口径折算）</h3>', bills_chart,
-            howto('这两张图是<b>周频</b>的。准备金和 TGA 看系统里的钱、财政部的账户——钱进了 TGA，就是从银行抽水；'
-                  '短债周增看联储手里的短债一周多了多少（≥150 亿才算在买）。'
-                  '它们每周四跟着 H.4.1 才出，比日度数据慢。悬停看每周的具体值。'),
+            howto('周频图。准备金、TGA 是系统里的钱和财政部的户头；钱进 TGA，就是从银行抽水。'
+                  '短债周增 ≥150 亿才算在买。每周四跟着 H.4.1 出，比日度慢。'),
             '<table><tr><th>截至日</th><th>准备金</th><th>TGA</th><th>bills</th>'
             '<th>SOMA 总量</th><th>短债周增</th></tr>%s</table>' % ''.join(wrows),
             '<div class="note">注：准备金与 TGA 来自 H.4.1，是<b>截至周三那一周的周平均值</b>（不是时点值）；'
             'bills 来自 SOMA 持仓，是<b>时点值</b>（通常周三，节假日会平移，如 11-10 是周二）。'
             '「短债周增」与判灯同口径：按间隔周数折算成每周。月末/季末当天的尖峰可能被平均掉'
             '或不在快照里；周增还含到期与再投资，近似买入量但不完全等价。</div>',
-            howto('一行是一周，周三的数。<b>准备金</b>：银行存在美联储的现金（周均）。<b>TGA</b>：财政部在美联储的账户。'
-                  '<b>bills</b>：联储手里的短期国债存量。<b>短债周增</b>：这个存量一周的变化（含到期再买，只是近似购买量）。'
-                  '记住一条：准备金降、TGA 升，就是钱被抽走。'),
+            howto('一行是一周（周三）。<b>准备金</b> = 银行存在美联储的钱（周均）。<b>TGA</b> = 财政部在美联储的账。'
+                  '<b>bills</b> = 联储手里的短债存量；<b>短债周增</b> = 这存量一周的变化（含到期再买，只是近似）。'
+                  '准备金降、TGA 升，就是钱被抽走。'),
             fomc_top(series, m, cfg, light),
             '<h2>五、规则</h2>', rules_html,
             howto('规则前面的标签：<b>已触发</b>＝真的发生了（红灯）；<b>警示</b>＝快到线了（黄灯）；'
@@ -1629,7 +1623,7 @@ def fomc_top(series, m, cfg, light=None):
     # ① 政策姿态
     if st:
         rng = st.get('range') or [None, None]
-        steps.append('政策姿态：%s <b>%s</b> → 目标区间 %s，投票 %s。'
+        steps.append('%s：<b>%s</b>，目标区间 %s，投票 %s。'
                      % (H.escape(st.get('date') or ''),
                         H.escape(st.get('action') or ''),
                         ('%.2f–%.2f%%' % (rng[0], rng[1])) if rng[0] else '—',
@@ -1647,30 +1641,30 @@ def fomc_top(series, m, cfg, light=None):
             buy_txt = '短债周增 %s，触发线 %s' % (syi(m['bills_wow']), yi(cfg['bills_purchase_wow']))
         else:
             buy, buy_txt = None, '数据不足'
-        steps.append('救市条件体检（他原文的定义：<b>不再加息 + 恢复买债</b>）：'
-                     '① 不再加息 %s（最近一次是%s）；② 恢复买债 %s（%s）→ <b>%s</b>。'
+        steps.append('按他原文的「救市」标准（<b>不再加息 + 恢复买债</b>）：不再加息 %s（最近一次是%s）；'
+                     '恢复买债 %s（%s）。→ <b>%s</b>'
                      % ('✗' if hike else '✓', acted or '—',
                         '✓' if buy else ('✗' if buy is False else '?'), H.escape(buy_txt),
-                        '两条都满足了' if (not hike and buy) else '底部条件还不成立'))
+                        '两条都满足了' if (not hike and buy) else '还差一条'))
     # ② 点阵 vs 当前：隐含还要动多少
     if cur_mid is not None and med.get('2026') is not None and med.get('2027') is not None:
         d26 = bp(med['2026'], cur_mid)
         d27 = bp(med['2027'], cur_mid)
-        steps.append('点阵 vs 当前 %.3f%%：2026 中位 %.2f%%（%+.0fbp）%s；2027 中位 %.2f%%（%+.0fbp）→ '
-                     '委员会平均预期「今年收手、明年再紧一点」。'
-                     % (cur_mid, med['2026'], d26,
+        steps.append('点阵中位：2026 年 %.2f%%（现在 %.3f%%，差 %+.0fbp）%s；2027 年 %.2f%%（差 %+.0fbp）。'
+                     '委员会的共识是今年收手、明年再紧一点。'
+                     % (med['2026'], cur_mid, d26,
                         '＝年内不再动' if abs(d26) < 5 else ('还要加 %.0fbp' % d26 if d26 > 0 else '要降 %.0fbp' % -d26),
                         med['2027'], d27))
     # ③ 与上次 SEP 对比 + 通胀预测
     if prev.get('2027') is not None and med.get('2027') is not None:
-        line = ('较上次 SEP：2027 利率中位 %.2f→%.2f（%+.0fbp）'
+        line = ('和上一版 SEP 比：2027 利率中位 %.2f→%.2f（%+.0fbp）'
                 % (prev['2027'], med['2027'], bp(med['2027'], prev['2027'])))
         cp_cur, cp_prev = g('core_pce', 1), g('core_pce', 1, 'prev')
         if cp_cur is not None and cp_prev is not None:
             line += ('；同期 2027 核心 PCE 预测 %.1f→%.1f（%+.1fpp）'
                      % (cp_prev, cp_cur, cp_cur - cp_prev))
             if med['2027'] > prev['2027'] and cp_cur > cp_prev:
-                line += '。利率和通胀一起上修 = 不是转鸽，是承认通胀更黏'
+                line += '。利率和通胀一起上修，不像转鸽，更像承认通胀更黏'
         steps.append(line + '。')
     # ④ 实际利率
     r27, cp27 = g('rate', 1), g('core_pce', 1)
@@ -1679,37 +1673,35 @@ def fomc_top(series, m, cfg, light=None):
         real_prev = None
         if g('rate', 1, 'prev') is not None and g('core_pce', 1, 'prev') is not None:
             real_prev = g('rate', 1, 'prev') - g('core_pce', 1, 'prev')
-        steps.append('政策利率预测 − 核心 PCE 预测 差值（粗略代理，非精确实际利率）：'
-                     '2027 名义 %.1f%% − 核心 PCE %.1f%% ≈ <b>%.1f%%</b>%s → 限制性偏强，'
-                     '对黄金和风险资产是逆风，也是 Hayes 说的「必须先苦」。'
-                     % (r27, cp27, real,
-                        ('，比上次的 %.1f%% 还高' % real_prev) if real_prev is not None and real > real_prev else ''))
+        steps.append('2027 年名义利率预测 − 核心 PCE 预测 ≈ <b>%.1f%%</b>%s（%.1f%% − %.1f%%，粗算的实际利率）。'
+                     '限制性仍偏强：对黄金和风险资产是逆风，也就是海耶斯说的「必须先苦」。'
+                     % (real, ('，比上次的 %.1f%% 还高' % real_prev) if real_prev is not None and real > real_prev else '', r27, cp27))
     # ⑤ 经济强弱决定联储会不会被逼救
     gdp27, un27 = g('gdp', 1), g('unemp', 1)
     if gdp27 is not None and un27 is not None:
         strong = gdp27 >= 1.8 and un27 <= 4.5
-        steps.append('经济预测：2027 GDP %.1f%%、失业率 %.1f%% → %s。'
+        steps.append('2027 年 GDP %.1f%%、失业率 %.1f%%：%s。'
                      % (gdp27, un27,
-                        '增长仍在、就业没坏，联储没有救市的理由，RMP 只能等真正的信用事件'
-                        if strong else '增长/就业已经走弱，联储转向的门槛在降低'))
+                        '增长还在、就业没坏，联储没道理救市，RMP 只能等真正的信用事件'
+                        if strong else '增长和就业在走弱，联储转向的门槛在降'))
     # ⑥ 当前监控读数
     if m.get('srf_max') is not None:
-        rd = ('当下读数：SRF 近 5 日峰值 %s、SOFR−IORB %s、短债周增 %s、准备金 %s'
+        rd = ('现在：SRF 近 5 日峰值 %s、SOFR−IORB %s、短债周增 %s、准备金 %s'
               % (yi(m['srf_max']), ('%+.1fbp' % m['spread_bp']) if m.get('spread_bp') is not None else '—',
                  syi(m.get('bills_wow')), wan(m.get('reserves'))))
         if m.get('ndx_px') and m.get('ndx_mar_low'):
-            rd += ('；纳指 %s 点，距逼宫线 %s 还有 %+.0f%%'
+            rd += ('；纳指 %s，离逼宫线 %s 还有 %+.0f%%'
                    % ('%.0f' % m['ndx_px'], '%.0f' % m['ndx_mar_low'],
                       (m['ndx_px'] / m['ndx_mar_low'] - 1) * 100))
-        rd += '；灯 = %s。' % {'green': '绿（无压力）', 'yellow': '黄（挤压/逼宫）',
+        rd += '；灯 = %s。' % {'green': '绿', 'yellow': '黄（挤压/逼宫）',
                               'red': '红（RMP 计划已公布）', 'grey': '灰（数据不足）'}.get(light, '—')
         steps.append(rd)
     # ⑦ 下一步盯什么
-    watch = ['周四 H.4.1：准备金 / SOMA 短债有没有动（RMP 的唯一硬证据）',
-             '每周 SOFR/SRF：加息后资金面会不会二次收紧',
-             '纳指跌到逼宫线 %s → 触发 EQ_BLOOD' % ('%.0f' % m['ndx_mar_low'] if m.get('ndx_mar_low') else '（3 月低点）'),
-             '绿色 DIVERGENCE 标签出现＝海耶斯式加仓信号']
-    steps.append('接下来盯：' + '；'.join(watch) + '。')
+    watch = ['周四 H.4.1 看准备金和 SOMA 短债（RMP 的硬证据）',
+             '每周 SOFR / SRF 看会不会二次收紧',
+             '纳指跌到 %s 会触发 EQ_BLOOD' % ('%.0f' % m['ndx_mar_low'] if m.get('ndx_mar_low') else '3 月低点'),
+             'DIVERGENCE 绿标出现就是他的加仓信号']
+    steps.append('接下来：' + '；'.join(watch) + '。')
 
     ana_txt = ('<ol class="steps">%s</ol>' % ''.join('<li>%s</li>' % a for a in steps)) if steps else ''
 
@@ -1884,8 +1876,8 @@ def hayes_window(series, m, cfg):
         # 海耶斯窗口里直接放一张小图：再投资 vs 新增 RMP（这个周期与历史对比）
         rmp_html += rmp_stacked(((series.get('rmp_sched') or {}).get('periods') or []),
                                 W=760, HH=170, small=True)
-        rmp_html += howto('蓝柱 = 到期再投资（不扩表）；橙柱 = <b>新增</b> RMP（扩表/放水）；'
-                          '灰「0」= 该周期暂停。2026-08 到 11 连续 4 期归零，12/14 起重新亮起 100 亿。')
+        rmp_html += howto('蓝柱 = 到期再投资（不扩表）；橙柱 = <b>新增</b> RMP（扩表）。'
+                          '灰「0」= 这期没做。2026-08 到 11 连着 4 期是 0，12/14 起重新亮起 100 亿。')
     # 四个状态分开（审阅报告建议：公告 ≠ 执行 ≠ 净变化 ≠ 准备金变化）
     _exec_ops = [o for o in (series.get('tsy') or []) if o.get('date') and per.get('start')
                  and o['date'] >= per['start'] and o.get('amt')]
@@ -1949,10 +1941,9 @@ def summary_block(result, cfg):
     if light == 'red':
         per = m.get('rmp_period') or {}
         if per.get('rmp'):
-            verdict = ('<b>纽约联储已公告重启 RMP</b>：%s 到 %s 计划额外买 <b>%.0f 亿美元</b>短债'
-                       '（期间再投资 %.0f 亿）。海耶斯说的「恢复买债」就是这个。'
-                       '公告只是排期，%s'
-                       '本页回测（2021-12 至今）里「买债后 60 日必涨」不成立，别把红灯当时点信号。'
+            verdict = ('<b>纽约联储已公告重启 RMP</b>：%s 到 %s 额外买 <b>%.0f 亿美元</b>短债，再投资另算 %.0f 亿。'
+                       '这就是海耶斯说的「恢复买债」。公告只算排期：%s'
+                       '回测（2021-12 至今）里「买债后 60 日必涨」不成立，红灯不是买点信号。'
                        % (H.escape(per.get('start') or ''), H.escape(per.get('end') or ''),
                           (per.get('rmp') or 0) * 10, (per.get('reinvest') or 0) * 10,
                           ('12-15 已执行第一笔 42 亿（结果口径 %d 笔 / %s）。'
@@ -1969,10 +1960,9 @@ def summary_block(result, cfg):
             verdict = ('纳指已跌破 2026 年 3 月低点（逼宫线）——按海耶斯《黄仁勋福音》，'
                        '这是联储出手的必要条件，但联储还没动作，先苦的阶段还没结束。')
         else:
-            verdict = ('资金面已经出现挤压信号，但美联储还没开始买短债（短债周增 %s，'
-                       '触发线 %s）。这正是海耶斯说的「转向路径上」：压力有了，动作还没来。'
-                       '下一个观察点是美联储是否真的恢复购买短期国债（RMP）——'
-                       '一旦开始，短债持仓会周增，页面会转红。'
+            verdict = ('资金面已经有挤压信号，联储还没开始买短债（短债周增 %s，'
+                       '触发线 %s）。海耶斯说的转向，就是这一步：压力到了，动作还没来。'
+                       '接下来看他到底恢不恢复买短债（RMP）；真开始了，短债周增得过线，页面就转红。'
                        % (('+%.0f 亿' % (bw / 1e8)) if bw is not None else '—',
                           yi(cfg['bills_purchase_wow'])))
     elif light == 'green':
@@ -2011,11 +2001,11 @@ def summary_block(result, cfg):
 <div class="summary">
 <div class="tag">结论</div>
 %s<p><b>%s</b></p>
-<p class="src">眼下这几个数：%s。
-怎么亮灯：SRF 放量、利差走阔、连续挤压、纳指破逼宫线，占一个就黄；「短债周增 ≥ %s」或者「官方公告 RMP 计划 > 0」才红。
-SRF 和纳指逼宫是海耶斯原文里的两条线，利差、准备金/RRP、背离的 +3%% 阈值是我加的。
-准备金和 RRP 只算背景（缓冲耗没耗），不参与判灯——RRP 见底是结构性的，拿它当触发条件，灯会一直黄着。
-数据都来自纽约联储、美联储的公开接口：免 key，可复现。资产价格在币安 / Kraken / Coinbase 之间自动切换，黄金优先 Yahoo GC=F，失败退 PAXG。</p>
+<p class="src">眼下：%s。
+亮灯规则：SRF 放量、利差走阔、连续挤压、纳指破逼宫线，中一个就黄；「短债周增 ≥ %s」或「公告的 RMP 计划 > 0」才红。
+SRF 和逼宫线是海耶斯原文里的；利差、准备金/RRP、背离的 +3%% 这些阈值是我自己定的。
+准备金和 RRP 只看背景，不判灯。RRP 见底是结构性的，真拿它当触发条件，灯能一直黄着。
+数来自纽约联储和美联储的公开接口，不要 key。价格在币安 / Kraken / Coinbase 里自动挑，黄金先试 GC=F，不行退 PAXG。</p>
 </div>%s""" % (hayes_note, verdict, fact, yi(cfg['bills_purchase_wow']), ctx)
 
 
