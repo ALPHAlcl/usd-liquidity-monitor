@@ -450,15 +450,18 @@ SKY_JS = r'''<script>
   tabsEl.addEventListener('click', function(e){ var b=e.target.closest('button[data-k]'); if(!b)return; setMetric(b.dataset.k); });
   rngEl.addEventListener('click', function(e){ var b=e.target.closest('button[data-r]'); if(!b)return; st.range=+b.dataset.r; st.idx=null; stopPlay(); drawRanges(); draw(); saveHash(); });
   scrub.addEventListener('input', function(){ st.idx=+scrub.value; marker(); });
-  chart.addEventListener('mousemove', function(e){
+  function hoverAt(clientX){
     var svg=chart.querySelector('svg'); if(!svg||!st.geo)return;
     var r=svg.getBoundingClientRect();
-    var gx=(e.clientX-r.left)*st.geo.W/r.width;
+    var gx=(clientX-r.left)*st.geo.W/r.width;
     var i=Math.round((gx-st.geo.ml)/(st.geo.W-st.geo.ml-st.geo.mr)*(st.view.length-1));
     i=Math.max(0,Math.min(st.view.length-1,i));
     if(i!==st.idx){st.idx=i; marker();}
-  });
-  chart.addEventListener('mouseleave', function(){ if(st.view){st.idx=st.view.length-1; marker();} });
+  }
+  chart.addEventListener('mousemove', function(e){ hoverAt(e.clientX); });
+  chart.addEventListener('click', function(e){ hoverAt(e.clientX); });
+  chart.addEventListener('touchstart', function(e){ if(e.touches&&e.touches[0]) hoverAt(e.touches[0].clientX); }, {passive:true});
+  chart.addEventListener('touchmove', function(e){ if(e.touches&&e.touches[0]) hoverAt(e.touches[0].clientX); }, {passive:true});
   chart.addEventListener('keydown', function(e){
     if(e.key==='ArrowLeft'||e.key==='ArrowRight'){ e.preventDefault(); st.idx=Math.max(0,Math.min(st.view.length-1,(st.idx||0)+(e.key==='ArrowRight'?1:-1))); marker(); }
   });
