@@ -35,6 +35,8 @@ CSS = """
 :root{
   --bg:#f4f1e8; --panel:#fbf9f3; --tx:#1b1a16; --ink:#1b1a16; --dim:#6d6759; --mute:#948d7c;
   --line:#d5cebc; --line2:#b9b19d;
+  --navbg:rgba(244,241,232,.92); --hover:rgba(0,0,0,.025);
+  --stale-bg:#f7efd7; --stale-fg:#6a5600; --stale-bd:#dbc58c;
   --acc:#1f4e6b; --grn:#2f6b3f; --ylw:#8a6100; --red:#ad3226; --gry:#7b7566;
   --chart-blue:#2f5e7a; --chart-amber:#b07a12;
   --serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC",Georgia,"Times New Roman",serif;
@@ -55,7 +57,7 @@ h2{font-family:var(--serif);font-size:22px;font-weight:700;margin:52px 0 16px;pa
 .badge{display:inline-block;padding:2px 9px;border:1px solid currentColor;border-radius:2px;font-size:12px;font-weight:600;margin-left:12px;vertical-align:6px;letter-spacing:.04em}
 .b-grn{color:var(--grn)}.b-ylw{color:var(--ylw)}.b-red{color:var(--red)}.b-gry{color:var(--dim)}
 .nav{position:sticky;top:0;z-index:40;display:flex;flex-wrap:wrap;align-items:center;margin:0 -32px;padding:9px 32px;
-  font-size:11.5px;background:rgba(244,241,232,.92);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  font-size:11.5px;background:var(--navbg);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 .nav span{color:var(--mute);margin-right:4px}
 .nav a{color:var(--dim);text-decoration:none;padding:2px 8px}
 .nav a:hover{color:var(--ink);text-decoration:underline}
@@ -66,8 +68,8 @@ h2{font-family:var(--serif);font-size:22px;font-weight:700;margin:52px 0 16px;pa
 .summary .tag{display:inline-block;font:600 11px var(--mono);letter-spacing:.22em;color:var(--red);margin-bottom:8px}
 .src{color:var(--dim);font-size:11.5px;margin-top:10px;line-height:1.8}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:0 24px;margin-top:18px;border-top:2px solid var(--ink)}
-.card{padding:12px 0 14px;border-bottom:1px solid var(--line);min-height:92px;transition:background .15s}
-.card:hover{background:rgba(0,0,0,.025)}
+.card{position:relative;padding:12px 0 14px;border-bottom:1px solid var(--line);min-height:92px;transition:background .15s,transform .15s}
+.card:hover{background:var(--hover);transform:translateY(-2px)}
 .k{color:var(--dim);font-size:11.5px}
 .v{font-family:var(--mono);font-size:25px;font-weight:600;margin-top:4px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .n{color:var(--dim);font-size:11px;margin-top:3px;line-height:1.55}
@@ -76,7 +78,7 @@ th{font-weight:600;font-size:11.5px;color:var(--dim);text-align:right;border-bot
 td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 th:first-child,td:first-child{text-align:left}
 tr:last-child td{border-bottom:none}
-table tr:hover td{background:rgba(0,0,0,.025)}
+table tr:hover td{background:var(--hover)}
 .tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0}
 .tblwrap table{margin:0}
 svg{display:block;width:100%;height:auto;max-width:100%;background:var(--panel);border:1px solid var(--line)}
@@ -105,21 +107,56 @@ ul.rules li{margin:6px 0}
 .p-warn{color:var(--ylw)}.p-trig{color:var(--red)}.p-info{color:var(--dim)}.p-sig{color:var(--grn)}
 .hi{color:var(--ylw)}.hot{color:var(--red)}.ok{color:var(--grn)}
 .ok2{color:var(--grn)}.bad{color:var(--ylw)}
-.stale{margin-top:12px;padding:10px 14px;font-size:12px;background:#f7efd7;color:#6a5600;border:1px solid #dbc58c}
+.stale{margin-top:12px;padding:10px 14px;font-size:12px;background:var(--stale-bg);color:var(--stale-fg);border:1px solid var(--stale-bd)}
 .empty{color:var(--dim);padding:16px;background:var(--panel);border:1px solid var(--line)}
 .more summary{color:var(--dim);font-size:12px;cursor:pointer;margin:8px 0 2px;user-select:none}
 .more table{margin-top:4px}
 .steps{margin:6px 0 0;padding-left:20px}
 .steps li{margin:4px 0}
 .foot{margin-top:44px;padding-top:14px;border-top:2px solid var(--ink);color:var(--dim);font-size:11.5px;line-height:1.9}
-.tipbox{position:fixed;display:none;background:#fffdf7;border:1px solid var(--line2);color:var(--tx);
+.tipbox{position:fixed;display:none;background:var(--panel);border:1px solid var(--line2);color:var(--tx);
   font:12px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:7px 10px;
   pointer-events:none;z-index:999;max-width:360px;white-space:pre-line;box-shadow:0 10px 30px rgba(30,20,0,.18)}
+html[data-theme="dark"]{
+  --bg:#0c0f15; --panel:#111823; --tx:#dbe4ef; --ink:#c9d5e3; --dim:#8d99a9; --mute:#5f6c7d;
+  --line:#22303f; --line2:#32485e;
+  --acc:#7db8ff; --grn:#58c878; --ylw:#e3b649; --red:#ff786c; --gry:#7b8797;
+  --chart-blue:#4f8fb8; --chart-amber:#d69c2e;
+  --navbg:rgba(12,15,21,.9); --hover:rgba(255,255,255,.04);
+  --stale-bg:#2a2414; --stale-fg:#e2c16a; --stale-bd:#5a4a20;
+}
+html[data-theme="dark"] body{background:radial-gradient(1100px 480px at 50% -240px,rgba(30,58,92,.5),rgba(12,15,21,0) 70%),var(--bg)}
+html[data-theme="dark"] ::selection{background:#3d4c63;color:#fff}
+#readbar{position:fixed;top:0;left:0;width:100%;height:3px;transform-origin:0 50%;transform:scaleX(0);background:var(--red);z-index:100;pointer-events:none}
+.nav a.on{color:var(--tx);text-decoration:underline;text-decoration-color:var(--red);text-decoration-thickness:2px;text-underline-offset:5px}
+#tools{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:95}
+.toolbtn{width:38px;height:38px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;border-radius:50%;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s,background .15s;pointer-events:none}
+.toolbtn.on{opacity:1;transform:none;pointer-events:auto}
+.toolbtn:hover{background:var(--bg)}
+#themeBtn{opacity:1;transform:none;pointer-events:auto}
+pre{background:var(--panel);border:1px solid var(--line);padding:12px 14px;overflow:auto;font-size:12.5px;line-height:1.6}
+.prewrap{position:relative}
+.copybtn{position:absolute;top:6px;right:8px;font:11px var(--sans);color:var(--dim);background:var(--bg);border:1px solid var(--line);padding:2px 8px;cursor:pointer;border-radius:2px}
+.copybtn:hover{color:var(--tx)}
+h2{position:relative}
+h2::before{content:"";position:absolute;top:-2px;left:0;width:56px;height:2px;background:var(--red)}
+body{counter-reset:sec}
+h2{counter-increment:sec}
+h2::after{content:counter(sec,decimal-leading-zero);position:absolute;right:0;top:20px;font:11px var(--mono);color:var(--mute);letter-spacing:.1em}
+.why::first-letter{font-size:2.2em;float:left;line-height:1;padding:5px 8px 0 0;font-family:var(--serif)}
+.spark{display:block;width:100%;height:22px;margin-top:7px;background:none!important;border:0!important;color:var(--acc);opacity:.65}
+.spark polyline{fill:none;stroke:currentColor;stroke-width:1.3}
+.spark circle{fill:currentColor}
+::selection{background:#f0d9a3;color:#111}
+:target{scroll-margin-top:70px}
+h2:target{color:var(--red)}
 @media(max-width:760px){
   body{padding:0 14px 48px;font-size:13.5px}
   h1{font-size:30px;margin-top:26px}
   h2{font-size:19px;margin:36px 0 12px}
   .nav{margin:0 -14px;padding:7px 14px}
+  h2::after{display:none}
+  #tools{right:10px;bottom:10px}
   .grid{grid-template-columns:repeat(2,1fr);gap:0 16px}
   .v{font-size:21px}
   .why{font-size:15px}
@@ -128,6 +165,8 @@ ul.rules li{margin:6px 0}
   ul.rules{padding-left:16px}
 }
 @media print{
+  #tools,#readbar{display:none!important}
+  h2::before,h2::after{display:none!important}
   body{background:#fff;color:#111;padding:0}
   .wrap{max-width:none}
   h1,h2{color:#111}.sub,.foot,.n,.k,.q{color:#555}
@@ -166,10 +205,83 @@ TIP_JS = '''<script>
 })();
 </script>'''
 
+UI_HTML = '''<div id="tools">
+<button id="themeBtn" class="toolbtn" type="button" title="浅色 / 深色" aria-label="切换深浅色">◐</button>
+<button id="totop" class="toolbtn" type="button" title="回到顶部" aria-label="回到顶部">↑</button>
+</div>
+<script>
+(function(){
+  var d=document.documentElement;
+  try{var th=localStorage.getItem('liq-theme'); if(th==='dark') d.setAttribute('data-theme','dark');}catch(e){}
+  function init(){
+    var bar=document.getElementById('readbar'), top=document.getElementById('totop'),
+        tb=document.getElementById('themeBtn');
+    var links=[].slice.call(document.querySelectorAll('.nav a'));
+    var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
+    function upd(){
+      var y=window.pageYOffset||d.scrollTop||document.body.scrollTop||0;
+      var h=(document.documentElement.scrollHeight-window.innerHeight)||1;
+      if(bar) bar.style.transform='scaleX('+Math.min(1,Math.max(0,y/h))+')';
+      if(top) top.classList.toggle('on', y>520);
+      var cur=-1;
+      for(var i=0;i<secs.length;i++){ if(secs[i] && secs[i].getBoundingClientRect().top<=110) cur=i; }
+      for(var j=0;j<links.length;j++) links[j].classList.toggle('on', j===cur);
+    }
+    window.addEventListener('scroll', upd, {passive:true});
+    window.addEventListener('resize', upd);
+    upd();
+    if(top) top.addEventListener('click', function(){ window.scrollTo({top:0,behavior:'smooth'}); });
+    if(tb) tb.addEventListener('click', function(){
+      var dark = d.getAttribute('data-theme')==='dark';
+      if(dark) d.removeAttribute('data-theme'); else d.setAttribute('data-theme','dark');
+      try{ localStorage.setItem('liq-theme', dark?'light':'dark'); }catch(e){}
+    });
+    [].forEach.call(document.querySelectorAll('pre'), function(pre){
+      if(pre.parentNode && pre.parentNode.className==='prewrap') return;
+      var b=document.createElement('button'); b.type='button'; b.className='copybtn'; b.textContent='复制';
+      function fb(txt){
+        var ta=document.createElement('textarea'); ta.value=txt; ta.style.position='fixed'; ta.style.opacity='0';
+        document.body.appendChild(ta); ta.select(); try{document.execCommand('copy');}catch(e){}
+        document.body.removeChild(ta);
+      }
+      b.addEventListener('click', function(){
+        var txt=pre.textContent;
+        if(navigator.clipboard&&navigator.clipboard.writeText){
+          navigator.clipboard.writeText(txt).then(done, function(){fb(txt);done();});
+        } else {fb(txt);done();}
+        function done(){ b.textContent='已复制'; setTimeout(function(){b.textContent='复制';},1200); }
+      });
+      var w=document.createElement('div'); w.className='prewrap';
+      pre.parentNode.insertBefore(w, pre); w.appendChild(pre); w.appendChild(b);
+    });
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();
+</script>'''
+
 
 def _tip(text):
     """悬停提示：data-tip 属性（原生 title 在打印/长文本上不好用，这里用自绘 tooltip）"""
     return ' data-tip="%s"' % H.escape(text).replace('"', '&quot;')
+
+
+def spark(vals):
+    """迷你走势线：一张没有坐标轴的小 SVG（只做趋势提示，数值看大字）"""
+    v = [x for x in vals if x is not None]
+    if len(v) < 4:
+        return ''
+    lo, hi = min(v), max(v)
+    rng = (hi - lo) or 1.0
+    n = len(v)
+    W, H = 100.0, 24.0
+    pts = ' '.join('%.1f,%.1f' % (1 + i * (W - 2) / (n - 1),
+                                   H - 3 - (x - lo) / rng * (H - 6))
+                   for i, x in enumerate(v))
+    lx = W - 1
+    ly = H - 3 - (v[-1] - lo) / rng * (H - 6)
+    return ('<svg class="spark" viewBox="0 0 %d %d" preserveAspectRatio="none" aria-hidden="true">'
+            '<polyline points="%s"/><circle cx="%.1f" cy="%.1f" r="1.7"/></svg>'
+            % (W, H, pts, lx, ly))
 
 
 def howto(text):
@@ -825,6 +937,63 @@ def render(series, state, cfg, result):
         head += ('<div class="stale" style="margin-top:12px">📡 本轮生成时<b>没有网络</b>'
                  '（关机/唤醒后代理未就绪）——本页用的是缓存数据，网络恢复后下一轮自动刷新。</div>')
 
+    # v3：给卡片加迷你走势（近 60 日 / 周），只看趋势，不标数字
+    import re as _sre
+
+    def _sp_add(html, label, sv):
+        if not sv:
+            return html
+        mm = _sre.search(r'<div class="k">[^<]*' + _sre.escape(label) + r'[^<]*</div>', html)
+        if not mm:
+            return html
+        jj = html.find('</div></div>', mm.end())
+        if jj < 0:
+            return html
+        return html[:jj] + sv + html[jj:]
+
+    _dd = sorted(daily)
+    _wk = sorted(weekly)
+    _srf_v = [daily[d].get('srf') for d in _dd][-60:]
+    _sp_v = [((daily[d]['sofr'] - daily[d]['iorb']) * 100)
+             for d in _dd if daily[d].get('sofr') is not None and daily[d].get('iorb') is not None][-60:]
+    _bw_v = [(weekly[_wk[i]]['bills'] - weekly[_wk[i - 1]]['bills'])
+             for i in range(1, len(_wk))
+             if weekly[_wk[i]].get('bills') is not None and weekly[_wk[i - 1]].get('bills') is not None][-26:]
+    _rs_v = [weekly[d].get('reserves') for d in _wk][-26:]
+    # 净流动性（跟 liqmon 里同一算法）
+    _fa = series.get('fed_assets') or {}
+    _rrp_d = [(d, daily[d]['rrp']) for d in _dd if daily[d].get('rrp') is not None]
+    _nl_v = []
+    for d in _wk:
+        fa = _fa.get(d)
+        if fa is None:
+            prev = [x for x in _fa if x <= d]
+            fa = _fa[max(prev)] if prev else None
+        tga = weekly[d].get('tga')
+        if fa is None or tga is None:
+            continue
+        rp = [v for dd, v in _rrp_d if dd <= d]
+        _nl_v.append((fa - tga - (rp[-1] if rp else 0.0)) / 1e12)
+    _nf = ((series.get('nfci') or {}).get('NFCI') or {})
+    _nf_v = [_nf[d] for d in sorted(_nf)][-52:]
+    _px = series.get('prices') or {}
+    _pk = sorted(_px)
+
+    def _pvals(key):
+        return [_px[d].get(key) for d in _pk][-60:]
+
+    cards = _sp_add(cards, 'SRF 近', spark(_srf_v))
+    cards = _sp_add(cards, 'SOFR − IORB', spark(_sp_v))
+    cards = _sp_add(cards, 'SOMA 短债周增', spark(_bw_v))
+    cards = _sp_add(cards, '准备金', spark(_rs_v))
+    cards = _sp_add(cards, '净流动性代理', spark(_nl_v))
+    cards = _sp_add(cards, '金融条件 NFCI', spark(_nf_v))
+    asset_cards = _sp_add(asset_cards, '黄金', spark(_pvals('gold')))
+    asset_cards = _sp_add(asset_cards, 'BTC/USDT', spark(_pvals('btc')))
+    asset_cards = _sp_add(asset_cards, '纳指 100', spark(_pvals('ndx')))
+    asset_cards = _sp_add(asset_cards, 'ZEC', spark(_pvals('zec')))
+    asset_cards = _sp_add(asset_cards, '区域银行 KRE', spark(_pvals('kre')))
+
     body = [summary_block(result, cfg),
             '<h2>一、当前状态</h2>', cards,
             howto('这七张卡，从左往右看：<b>SRF</b> 有没有人抢着借钱；<b>SOFR−IORB</b> 借钱比存美联储贵多少；'
@@ -963,6 +1132,9 @@ def render(series, state, cfg, result):
     html = html.replace('<div class="tblwrap"><table', '\x00TBL\x00')
     html = html.replace('<table', '<div class="tblwrap"><table').replace('</table>', '</table></div>')
     html = html.replace('\x00TBL\x00', '<div class="tblwrap"><table')
+    # v3：阅读进度条 / 交互工具条 / 脚本
+    html = html.replace('<body><div class="wrap">', '<body><div id="readbar"></div><div class="wrap">', 1)
+    html = html.replace('</body>', UI_HTML + '</body>', 1)
     return html
 
 
@@ -1035,7 +1207,7 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
             x0 = cx - (n - 1) * step / 2
             for i in range(n):
                 if cur_mid is not None and rate > cur_mid + 0.05:
-                    col, op = '#ff7b72', 0.85          # 高于当前：鹰
+                    col, op = 'var(--red)', 0.85          # 高于当前：鹰
                 elif cur_mid is not None and rate < cur_mid - 0.05:
                     col, op = 'var(--grn)', 0.85          # 低于当前：鸽
                 else:
@@ -1067,7 +1239,7 @@ def dotplot_svg(dots, med, cur_mid=None, prev=None):
     out.append('<text x="%d" y="32" fill="var(--dim)" font-size="10">每个点 = 一位委员的预测'
                '（19 位 × 5 年 = 95，重合叠在一起，可见 %d 个）</text>' % (ml + 12, len(pts)))
     x = ml + 4
-    for color, label, dash in (('#ff7b72', '高于当前', None),
+    for color, label, dash in (('var(--red)', '高于当前', None),
                                ('var(--grn)', '低于当前', None),
                                ('var(--dim)', '上次 SEP 中位', True)):
         if dash:
@@ -1732,7 +1904,7 @@ def usage_block(m, cfg):
 <p><b>几点更新：</b>SRF 每晚北京 21:30 左右出（夏令时 20:30），SOFR 第二天早上出。准备金、TGA、短债跟着 H.4.1 每周四更新。脚本每 2 小时拉一次，页面每 5 分钟跳一次——最坏也就晚 2 小时多。</p>
 <p><b>什么时候会响：</b>灯变了，或者冒出一条新规则。平时没声，响了就是有事。</p>
 <p><b>想把阈值调松调紧：</b>编辑 <code>~/.xwatch/liq/liq-config.json</code>，只写要改的；能改哪些键看 <code>liqmon.py</code> 的 <code>DEFAULTS</code>（不止下面三个）。单位是美元 / bp，下一轮自动生效：</p>
-<pre style="background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto">{
+<pre>{
   "srf_stress_abs": 20000000000,
   "spread_stress_bp": 10,
   "bills_purchase_wow": 15000000000
