@@ -850,10 +850,63 @@ def rpc_eth_call(method, params):
     return d.get('result')
 
 
-def erc20_balance(token, addr):
+def erc20_balance(token, addr, dec=18):
     data = '0x70a08231' + addr[2:].lower().rjust(64, '0')
     r = rpc_eth_call('eth_call', [{'to': token, 'data': data}, 'latest'])
-    return int(r, 16) / 1e18 if r else None
+    return int(r, 16) / (10 ** dec) if r else None
+
+
+HAYES_FULL_ERC20 = [
+    ('EETH', '0x35fa164735182de50811e8e2e824cfb9b6118ac2', 18),
+    ('WEETH', '0xcd5fe23c85820f7b72d0926fc9b05b43e359b7ee', 18),
+    ('UNI', '0x1f9840a85d5af5bf1d1762f925bdaddc4201f984', 18),
+    ('ENA', '0x57e114b691db790c35207b2e685d4a43181e6061', 18),
+    ('USDC', '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 6),
+]
+HYPER_EVM_RPC = 'https://rpc.hyperliquid.xyz/evm'
+_CG_IDS = {'ETH': 'ethereum', 'EETH': 'ether-fi-staked-eth', 'WEETH': 'wrapped-eeth',
+           'UNI': 'uniswap', 'ENA': 'ethena', 'HYPE': 'hyperliquid', 'USDC': 'usd-coin'}
+
+
+def _rpc_json_url(url, method, params):
+    body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}).encode()
+    req = urllib.request.Request(url, data=body,
+                                 headers={'Content-Type': 'application/json', 'User-Agent': UA})
+    return json.loads(urllib.request.urlopen(req, timeout=25).read()).get('result')
+
+
+def _hayes_full_holdings(addr):
+    """Hayes ETH 主地址的 7 项全量持仓：链上余额（ETH/WETH系/UNI/ENA/USDC + HyperEVM HYPE）
+    × CoinGecko 现价 → 每项 USD + 占比 + 合计。失败抛异常（上层用上次缓存）。"""
+    amts = {}
+    r = rpc_eth_call('eth_getBalance', [addr, 'latest'])
+    if not r:
+        raise ValueError('eth_getBalance 空')
+    amts['ETH'] = int(r, 16) / 1e18
+    for sym, token, dec in HAYES_FULL_ERC20:
+        v = erc20_balance(token, addr, dec)
+        if v is None:
+            raise ValueError('balanceOf 空：' + sym)
+        amts[sym] = v
+    hb = _rpc_json_url(HYPER_EVM_RPC, 'eth_getBalance', [addr, 'latest'])
+    if hb:
+        amts['HYPE'] = int(hb, 16) / 1e18
+    q = ('https://api.coingecko.com/api/v3/simple/price?ids='
+         + ','.join(_CG_IDS.values()) + '&vs_currencies=usd')
+    d = get_json(q) or {}
+    items, total = [], 0.0
+    for sym, amt in amts.items():
+        px = (d.get(_CG_IDS[sym]) or {}).get('usd')
+        if px is None:
+            raise ValueError('CoinGecko 无价：' + sym)
+        usd = amt * px
+        total += usd
+        items.append({'sym': sym, 'amount': amt, 'px': px, 'usd': usd})
+    for it in items:
+        it['pct'] = (it['usd'] / total * 100.0) if total else None
+    items.sort(key=lambda x: -(x['usd'] or 0))
+    return {'ts': datetime.now(TZ).strftime('%m-%d %H:%M'), 'total_usd': total,
+            'items': items, 'address': addr}
 
 
 HAYES_PAIRS = re.compile(r'\$([A-Za-z0-9]+)\s*\(\$([\d.,]+)\s*([KM]?)\)')
@@ -928,8 +981,7 @@ def fetch_hayes_positions():
         except Exception:
             pass
         time.sleep(2 + attempt * 2)
-    if not posts:
-        return cached
+    # fxtwitter 挂了也别直接 return：链上余额/全量持仓还能读，旧的 ops 照旧留
     ops, weekly, addrs = parse_hayes_posts(posts)
     # 合并旧缓存：fxtwitter 只回最近 20 条，Hayes 的帖一两天就滚出窗口（12-17 自查踩到）
     prev_addr = cached.get('addresses') or []
@@ -957,9 +1009,14 @@ def fetch_hayes_positions():
                 balances[sym] = balances.get(sym, 0) + v
     if not balances and cached.get('balances'):
         balances = cached['balances']       # RPC 失败时保留上次余额
+    try:
+        full = _hayes_full_holdings(addrs[0] if addrs else HAYES_ADDR_FALLBACK[0])
+    except Exception:
+        full = cached.get('full')           # 失败用上次快照（别把表清空）
     data = {'updated': datetime.now(TZ).strftime('%m-%d %H:%M'),
             'addresses': addrs[:3], 'ops': ops[:12], 'weekly': weekly,
-            'balances': {k: round(v, 2) for k, v in balances.items()}}
+            'balances': {k: round(v, 2) for k, v in balances.items()},
+            'full': full}
     write_json_atomic(HAYES_POS_FILE, data)
     _cache_mark('hayes_pos')
     return data

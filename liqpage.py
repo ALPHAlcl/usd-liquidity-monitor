@@ -1808,22 +1808,10 @@ def hayes_window(series, m, cfg):
                     '自动筛「买入/加仓/翻倍」类）%s</p><ul class="rules">%s</ul>'
                     % (('（更新于 %s）' % H.escape(hay_updated)) if hay_updated else '', hrows))
 
-    # 他的持仓 / 近期买入（链上，6 小时更新）
+    # 他的持仓：全量 7 项（链上余额 × CoinGecko 现价） + 近期买入
     pos = series.get('hayes_pos') or {}
     pos_html = ''
     if pos.get('updated'):
-        _bal = pos.get('balances') or {}
-        _wk = pos.get('weekly') or {}
-        _rows = []
-        for sym in ('UNI', 'ENA', 'HYPE', 'ZEC'):
-            b = _bal.get(sym)
-            w = _wk.get(sym)
-            if b is None and w is None:
-                continue
-            _rows.append('<tr><td>%s</td><td>%s</td><td>%s</td></tr>'
-                         % (sym,
-                            ('%s 枚' % ('{:,.0f}'.format(b))) if b is not None else '—',
-                            ('$%s' % ('{:,.0f}'.format(w))) if w is not None else '—'))
         _ops = ''.join('<li>%s <b>%s</b> %s %s</li>'
                        % (H.escape(o.get('day', '')), H.escape(o.get('sym', '')),
                           ('买入' if o.get('dir') == 'buy' else '卖出'),
@@ -1831,15 +1819,47 @@ def hayes_window(series, m, cfg):
                            if o.get('url') else '$%s' % '{:,.0f}'.format(o['usd'])))
                        for o in (pos.get('ops') or [])[:4])
         _addr = (pos.get('addresses') or ['—'])[0]
-        pos_html = ('<p style="margin-top:10px"><b>他的持仓 / 近期买入（链上，6 小时更新）</b>'
-                    '　<span style="color:var(--dim)">地址 %s…%s</span></p>'
-                    '<div class="tblwrap"><table><tr><th>代币</th><th>链上余额</th>'
-                    '<th>Lookonchain 汇总（最新一条）</th></tr>%s</table></div>'
-                    '<ul class="rules">%s</ul>'
-                    '<p class="q" style="color:var(--dim)">口径：UNI/ENA 余额直接读以太坊链上（公共 RPC）；'
-                    'HYPE/ZEC 等非 ERC-20 只能靠 Lookonchain 的新闻口径，不是完整持仓。'
-                    '只覆盖它追踪到的地址，不代表他的全部资产。</p>'
-                    % (H.escape(_addr[:6]), H.escape(_addr[-4:]), ''.join(_rows), _ops or '<li>暂无</li>'))
+        _full = pos.get('full') or {}
+        if _full.get('items'):
+            def _usd(v):
+                return ('$%.2fM' % (v / 1e6)) if v >= 1e6 else ('$%.1fk' % (v / 1e3))
+            _fr = ''.join(
+                '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+                % (H.escape(it['sym'] + (' (HyperEVM)' if it['sym'] == 'HYPE' else '')),
+                   '{:,.2f}'.format(it['amount']), _usd(it['usd']),
+                   ('%.1f%%' % it['pct']) if it.get('pct') is not None else '—')
+                for it in _full['items'])
+            _fr += ('<tr><td><b>合计</b></td><td></td><td><b>%s</b></td><td>100%%</td></tr>'
+                    % _usd(_full['total_usd']))
+            pos_html = ('<p style="margin-top:10px"><b>他的持仓</b>'
+                        '　<span style="color:var(--dim)">链上全量 7 项 · %s · 地址 %s…%s</span></p>'
+                        '<div class="tblwrap"><table><tr><th>资产</th><th>数量</th>'
+                        '<th>≈USD</th><th>占比</th></tr>%s</table></div>'
+                        '<p style="margin-top:6px"><b>近期买入</b>（Lookonchain）</p>'
+                        '<ul class="rules">%s</ul>'
+                        '<p class="q" style="color:var(--dim)">这个地址（以太坊主网 + HyperEVM）的可见余额：'
+                        '数量用链上 eth_getBalance / balanceOf 直读，USD 按 CoinGecko 现价估。'
+                        '不含他其它钱包 / 别的链，&lt; $99 的 dust 没列。'
+                        'USDC 按链上 113,129 算——radar 旧快照里的 133,129 是 12-21 转出 20,000 之前的。</p>'
+                        % (H.escape(_full.get('ts') or pos.get('updated') or ''),
+                           H.escape(_addr[:6]), H.escape(_addr[-4:]), _fr, _ops or '<li>暂无</li>'))
+        else:
+            _bal = pos.get('balances') or {}
+            _wk = pos.get('weekly') or {}
+            _rows = []
+            for sym in ('UNI', 'ENA', 'HYPE', 'ZEC'):
+                b = _bal.get(sym); w = _wk.get(sym)
+                if b is None and w is None: continue
+                _rows.append('<tr><td>%s</td><td>%s</td><td>%s</td></tr>'
+                             % (sym,
+                                ('%s 枚' % ('{:,.0f}'.format(b))) if b is not None else '—',
+                                ('$%s' % ('{:,.0f}'.format(w))) if w is not None else '—'))
+            pos_html = ('<p style="margin-top:10px"><b>他的持仓 / 近期买入（链上，6 小时更新）</b>'
+                        '　<span style="color:var(--dim)">地址 %s…%s</span></p>'
+                        '<div class="tblwrap"><table><tr><th>代币</th><th>链上余额</th>'
+                        '<th>Lookonchain 汇总（最新一条）</th></tr>%s</table></div>'
+                        '<ul class="rules">%s</ul>'
+                        % (H.escape(_addr[:6]), H.escape(_addr[-4:]), ''.join(_rows), _ops or '<li>暂无</li>'))
     if pos_html:
         if hay_html:
             hay_html += pos_html
