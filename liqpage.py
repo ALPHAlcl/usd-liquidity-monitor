@@ -133,7 +133,7 @@ html[data-theme="dark"] ::selection{background:#3d4c63;color:#fff}
 .toolbtn{width:38px;height:38px;border:1px solid var(--line2);background:var(--panel);color:var(--ink);font-size:15px;line-height:1;cursor:pointer;border-radius:50%;opacity:0;transform:translateY(6px);transition:opacity .2s,transform .2s,background .15s;pointer-events:none}
 .toolbtn.on{opacity:1;transform:none;pointer-events:auto}
 .toolbtn:hover{background:var(--bg)}
-#themeBtn{opacity:1;transform:none;pointer-events:auto}
+#themeBtn,#cmdkBtn{opacity:1;transform:none;pointer-events:auto}
 pre{background:var(--panel);border:1px solid var(--line);padding:12px 14px;overflow:auto;font-size:12.5px;line-height:1.6}
 .prewrap{position:relative}
 .copybtn{position:absolute;top:6px;right:8px;font:11px var(--sans);color:var(--dim);background:var(--bg);border:1px solid var(--line);padding:2px 8px;cursor:pointer;border-radius:2px}
@@ -143,7 +143,6 @@ h2::before{content:"";position:absolute;top:-2px;left:0;width:56px;height:2px;ba
 body{counter-reset:sec}
 h2{counter-increment:sec}
 h2::after{content:counter(sec,decimal-leading-zero);position:absolute;right:0;top:20px;font:11px var(--mono);color:var(--mute);letter-spacing:.1em}
-.why::first-letter{font-size:2.2em;float:left;line-height:1;padding:5px 8px 0 0;font-family:var(--serif)}
 .spark{display:block;width:100%;height:22px;margin-top:7px;background:none!important;border:0!important;color:var(--acc);opacity:.65}
 .spark polyline{fill:none;stroke:currentColor;stroke-width:1.3}
 .spark circle{fill:currentColor}
@@ -178,6 +177,50 @@ h2:target{color:var(--red)}
   .nav{position:static}
   .tipbox{display:none!important}
 }
+.sky{margin:30px 0 8px;border-top:2px solid var(--ink);padding:14px 0 0}
+.sky .skyh{font-family:var(--serif);font-size:21px;font-weight:700;margin:0;border:0;padding:0;counter-increment:none}
+.sky .skyh::before,.sky .skyh::after{display:none}
+.sky-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.sky-ranges button{font:11px var(--mono);padding:3px 8px;border:1px solid var(--line);background:transparent;color:var(--dim);cursor:pointer}
+.sky-ranges button.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.sky-ranges button:hover{color:var(--tx)}
+.sky-tabs{display:flex;flex-wrap:wrap;gap:0;margin:12px 0 4px;border-bottom:1px solid var(--line)}
+.sky-tabs button{font:12px var(--sans);padding:5px 11px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--dim);cursor:pointer;margin-bottom:-1px}
+.sky-tabs button:hover{color:var(--tx)}
+.sky-tabs button.on{color:var(--ink);border-bottom-color:var(--red);font-weight:600}
+.sky-main{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:18px}
+.sky-chart{min-height:290px;outline:none}
+.sky-chart:focus-visible{box-shadow:0 0 0 2px var(--acc)}
+.sky-side{border-left:1px solid var(--line);padding:8px 0 0 16px;font-size:12.5px;line-height:1.6}
+.sky-side .ss-date{font-family:var(--mono);color:var(--dim);font-size:11.5px}
+.sky-side .ss-val{font-family:var(--mono);font-size:28px;font-weight:600;letter-spacing:-.02em;margin:4px 0 2px}
+.sky-side .ss-name{color:var(--dim);font-size:11.5px}
+.sky-side .ss-meta{margin-top:10px;color:var(--dim);font-size:11.5px}
+.sky-side .ss-meta b{color:var(--tx)}
+.sky-scrub{display:flex;align-items:center;gap:10px;margin-top:10px}
+.sky-scrub input{flex:1;accent-color:var(--red)}
+.sky-date{font-family:var(--mono);font-size:12px;color:var(--dim);min-width:86px;text-align:right}
+.sky-note{color:var(--dim);font-size:11.5px;margin:6px 0 0}
+.skychart{display:block;width:100%;height:auto}
+.sky-empty{color:var(--dim);padding:40px 0}
+.card.clickable{cursor:pointer}
+.card.clickable:after{content:"↗";position:absolute;top:8px;right:0;font-size:11px;color:var(--mute)}
+.card.clickable:hover:after{color:var(--red)}
+@media(max-width:760px){.sky-main{grid-template-columns:1fr}.sky-side{border-left:0;border-top:1px solid var(--line);padding:10px 0 0}}
+
+.skyplay{width:26px;height:23px;font-size:11px;border:1px solid var(--line);background:transparent;color:var(--dim);cursor:pointer;line-height:1}
+.skyplay.on{color:var(--red);border-color:var(--red)}
+.skyplay:hover{color:var(--tx)}
+#cmdk{position:fixed;inset:0;background:rgba(20,16,10,.45);z-index:200;display:none;padding-top:14vh;justify-content:center;align-items:flex-start}
+#cmdk.open{display:flex}
+.cmdk-box{width:min(560px,92vw);background:var(--panel);border:1px solid var(--line2);box-shadow:0 20px 60px rgba(0,0,0,.25);padding:10px}
+#cmdkInput{width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--tx);font:16px var(--sans);padding:8px 4px;outline:none}
+.cmdk-list{max-height:50vh;overflow:auto;margin-top:6px}
+.cmdk-item{padding:6px 8px;font-size:13px;cursor:pointer;display:flex;justify-content:space-between;color:var(--dim)}
+.cmdk-item.sel,.cmdk-item:hover{background:var(--hover);color:var(--tx)}
+.cmdk-kind{font:10px var(--mono);color:var(--mute)}
+@media print{#cmdk{display:none!important}}
+
 """
 
 
@@ -260,6 +303,222 @@ UI_HTML = '''<div id="tools">
 </script>'''
 
 
+SKY_HTML = """
+<section class="sky" id="sky">
+  <div class="sky-head">
+    <h2 class="skyh">走势图：切一个指标，拖一下时间</h2>
+    <div class="sky-ranges" id="skyRanges"><button type="button" data-r="30">30 天</button><button type="button" data-r="90" class="on">90 天</button><button type="button" data-r="180">180 天</button><button type="button" data-r="365">1 年</button><button type="button" data-r="0">全部</button></div>
+  </div>
+  <div class="sky-tabs" id="skyTabs"></div>
+  <div class="sky-main">
+    <div class="sky-chart" id="skyChart" tabindex="0" role="img" aria-label="指标趋势图"></div>
+    <div class="sky-side" id="skySide"></div>
+  </div>
+  <div class="sky-scrub"><button id="skyPlay" class="skyplay" type="button" title="回放最近这段">▶</button><input id="skyScrub" type="range" min="0" max="0" value="0" step="1" aria-label="选择日期"><span id="skyDate" class="sky-date"></span></div>
+  <p class="sky-note">鼠标放图上、或拖时间轴，看某一天的数。红线是触发线（离得远就不画，右边写差多少）。点上面任一张卡片也会切过来。键盘 ← → 能逐日走。</p>
+</section>"""
+
+
+SKY_JS = r'''<script>
+(function(){
+  var el=document.getElementById('sky-data'); if(!el) return;
+  var D; try{D=JSON.parse(el.textContent);}catch(e){return;}
+  function col(arr, idx){ return arr.filter(function(r){return r[idx]!=null;}).map(function(r){return [r[0], r[idx]];}); }
+  var S={};
+  S.srf=col(D.d,1); S.rrp=col(D.d,4); S.reserves=col(D.w,2); S.netliq=col(D.w,4); S.nfci=col(D.n,1);
+  S.spread=D.d.filter(function(r){return r[2]!=null&&r[3]!=null;}).map(function(r){return [r[0], Math.round((r[2]-r[3])*1000)/10];});
+  S.billswow=[]; for(var i=1;i<D.w.length;i++){ if(D.w[i][1]!=null&&D.w[i-1][1]!=null) S.billswow.push([D.w[i][0], Math.round((D.w[i][1]-D.w[i-1][1])*10)/10]); }
+  ['gold','btc','ndx','zec','kre'].forEach(function(k){ S[k]=D.p[k]||[]; });
+
+  var TABS=[['srf','SRF 用量','亿'],['spread','SOFR−IORB','bp'],['reserves','准备金','万亿'],['rrp','RRP','亿'],['billswow','短债周增','亿'],['netliq','净流动性','万亿'],['nfci','NFCI',''],['ndx','纳指 100','$'],['gold','黄金','$'],['btc','BTC','$'],['zec','ZEC','$'],['kre','KRE','$']];
+  var THR={srf:D.thr.srf, spread:D.thr.spread, reserves:D.thr.reserves, rrp:D.thr.rrp, billswow:D.thr.bills};
+  var THRN={srf:'挤压线', spread:'警戒线', reserves:'见底线', rrp:'见底线', billswow:'触发线'};
+  var LOW={reserves:1, rrp:1};
+  var NM={}; TABS.forEach(function(t){NM[t[0]]=t[1];});
+  var UNIT={}; TABS.forEach(function(t){UNIT[t[0]]=t[2];});
+
+  var chart=document.getElementById('skyChart'), tabsEl=document.getElementById('skyTabs'),
+      sideEl=document.getElementById('skySide'), scrub=document.getElementById('skyScrub'),
+      dateEl=document.getElementById('skyDate'), rngEl=document.getElementById('skyRanges');
+  var st={k:'srf', range:90, idx:null, view:null, geo:null};
+
+  function fmt(v, unit){
+    if(v==null) return '—';
+    var a=Math.abs(v);
+    if(unit==='亿'){ if(a<1) return Math.round(v*10000)+' 万'; return (a>=100?v.toFixed(0):(a>=10?v.toFixed(1):v.toFixed(2)))+' 亿'; }
+    if(unit==='万亿') return v.toFixed(2)+' 万亿';
+    if(unit==='bp') return (v>0?'+':'')+v.toFixed(1)+' bp';
+    if(unit==='$') return '$'+Math.round(v).toLocaleString('en-US');
+    return (+v).toFixed(2);
+  }
+  function tickFmt(v, unit){
+    var a=Math.abs(v);
+    if(unit==='$') return a>=1000?(v/1000).toFixed(1).replace(/\.0$/,'')+'k':String(Math.round(v));
+    if(a>=100) return String(Math.round(v));
+    if(a>=10) return v.toFixed(1).replace(/\.0$/,'');
+    return v.toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
+  }
+  function niceTicks(lo, hi, want){
+    var span=hi-lo; if(!(span>0)) span=1;
+    var raw=span/want;
+    var mag=Math.pow(10, Math.floor(Math.log(raw)/Math.LN10));
+    var q=raw/mag;
+    var step=mag*(q>=7.5?10:q>=3.5?5:q>=1.5?2:1);
+    var out=[], v=Math.ceil(lo/step)*step;
+    for(var i=0;i<12&&v<=hi+step*0.01;i++,v+=step) out.push(Math.round(v*1e6)/1e6);
+    return out;
+  }
+
+  function draw(){
+    var data=S[st.k]||[];
+    var view=st.range>0?data.slice(-st.range):data;
+    st.view=view;
+    if(!view.length){chart.innerHTML='<div class="sky-empty">这个指标没数据</div>'; return;}
+    if(st.idx==null||st.idx>=view.length) st.idx=view.length-1;
+    var W=chart.clientWidth||900; if(W<300)W=300;
+    var H=290, ml=60, mr=16, mt=16, mb=26;
+    var vals=view.map(function(x){return x[1];});
+    var lo=Math.min.apply(null,vals), hi=Math.max.apply(null,vals);
+    var thr=THR[st.k]||null;
+    var withThr = thr!=null && thr <= hi*1.25 && thr >= lo - Math.max(hi-lo, 0.0001)*0.05;
+    if(withThr && thr>hi) hi=thr;
+    var pad=(hi-lo)*0.1 || Math.abs(hi)*0.05 || 1;
+    hi+=pad; lo-=pad;
+    if(lo<0 && Math.min.apply(null,vals)>=0) lo=0;
+    var X=function(i){ return ml + (view.length===1?0:i*(W-ml-mr)/(view.length-1)); };
+    var Y=function(v){ return mt + (hi-v)/(hi-lo)*(H-mt-mb); };
+    st.geo={W:W,H:H,ml:ml,mr:mr,mt:mt,mb:mb,lo:lo,hi:hi};
+    st.geo.X=X; st.geo.Y=Y;
+
+    var out='<svg class="skychart" viewBox="0 0 '+W+' '+H+'" width="100%" height="'+H+'">';
+    var ticks=niceTicks(lo,hi,4);
+    for(var ti=0;ti<ticks.length;ti++){
+      var tv=ticks[ti], ty=Y(tv);
+      out+='<line x1="'+ml+'" y1="'+ty.toFixed(1)+'" x2="'+(W-mr)+'" y2="'+ty.toFixed(1)+'" stroke="var(--line)" stroke-width="1"/>';
+      out+='<text x="'+(ml-8)+'" y="'+(ty+4).toFixed(1)+'" text-anchor="end" font-size="10" font-family="var(--mono)" fill="var(--dim)">'+tickFmt(tv,UNIT[st.k])+'</text>';
+    }
+    if(withThr){
+      var yt=Y(thr);
+      out+='<line x1="'+ml+'" y1="'+yt.toFixed(1)+'" x2="'+(W-mr)+'" y2="'+yt.toFixed(1)+'" stroke="var(--red)" stroke-width="1.2" stroke-dasharray="5 4" opacity="0.8"/>';
+      out+='<text x="'+(W-mr-4)+'" y="'+(yt-5).toFixed(1)+'" text-anchor="end" font-size="10.5" fill="var(--red)">'+THRN[st.k]+' '+fmt(thr,UNIT[st.k])+'</text>';
+    }
+    var pts=view.map(function(p,i){return X(i).toFixed(1)+','+Y(p[1]).toFixed(1);});
+    out+='<path d="M'+pts.join(' L')+' L'+X(view.length-1).toFixed(1)+','+(H-mb)+' L'+ml+','+(H-mb)+' Z" fill="var(--acc)" opacity="0.08"/>';
+    out+='<path d="M'+pts.join(' L')+'" fill="none" stroke="var(--acc)" stroke-width="1.8" stroke-linejoin="round"/>';
+    out+='<text x="'+ml+'" y="'+(mt-4)+'" font-size="10" fill="var(--mute)" font-family="var(--mono)">'+NM[st.k]+(UNIT[st.k]?' · '+UNIT[st.k]:'')+'</text>';
+    var xlab=[[0,'start'],[Math.floor((view.length-1)/2),'middle'],[view.length-1,'end']];
+    xlab.forEach(function(q){ var p=view[q[0]]; if(!p) return; if(W<520 && q[0]===Math.floor((view.length-1)/2)) return;
+      out+='<text x="'+X(q[0]).toFixed(1)+'" y="'+(H-8)+'" text-anchor="'+q[1]+'" font-size="10" font-family="var(--mono)" fill="var(--dim)">'+p[0]+'</text>'; });
+    out+='<g id="skyCross"></g></svg>';
+    chart.innerHTML=out;
+    marker();
+  }
+
+  function marker(){
+    var g=document.getElementById('skyCross'); if(!g||!st.view||!st.view.length||st.idx==null) return;
+    var p=st.view[st.idx], gg=st.geo, unit=UNIT[st.k];
+    var x=gg.X(st.idx), y=gg.Y(p[1]);
+    g.innerHTML='<line x1="'+x.toFixed(1)+'" y1="'+gg.mt+'" x2="'+x.toFixed(1)+'" y2="'+(gg.H-gg.mb)+'" stroke="var(--line2)" stroke-width="1"/>'+
+      '<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="4" fill="var(--red)"/>';
+    var vm=-Infinity, vmd='';
+    st.view.forEach(function(q){ if(q[1]>vm){vm=q[1]; vmd=q[0];} });
+    var h='<div class="ss-date">'+p[0]+'</div><div class="ss-val">'+fmt(p[1],unit)+'</div><div class="ss-name">'+NM[st.k]+'</div>';
+    var thr=THR[st.k];
+    if(thr!=null){
+      var low=!!LOW[st.k];
+      var ok=low?p[1]<=thr:p[1]>=thr;
+      h+='<div class="ss-meta">'+THRN[st.k]+' <b>'+fmt(thr,unit)+'</b> · <b'+(ok?' style="color:var(--red)"':'')+'>'+(ok?'已过线':'还差 '+fmt(Math.abs(p[1]-thr),unit))+'</b></div>';
+    }
+    h+='<div class="ss-meta">'+(st.range>0?st.range+' 天':'全部')+'最高 <b>'+fmt(vm,unit)+'</b>（'+vmd.slice(5)+'）</div>';
+    sideEl.innerHTML=h;
+    dateEl.textContent=p[0];
+    scrub.max=st.view.length-1; scrub.value=st.idx;
+  }
+
+  function drawTabs(){
+    tabsEl.innerHTML=TABS.map(function(t){return '<button type="button" data-k="'+t[0]+'"'+(t[0]===st.k?' class="on"':'')+'>'+t[1]+'</button>';}).join('');
+  }
+  function drawRanges(){ [].forEach.call(rngEl.querySelectorAll('button'), function(b){ b.classList.toggle('on', +b.dataset.r===st.range); }); }
+  function setMetric(k){ st.k=k; st.idx=null; stopPlay(); drawTabs(); draw(); saveHash(); }
+  function saveHash(){ try{ history.replaceState(null,'','#sky='+st.k+','+st.range); }catch(e){} }
+  window.LIQSKY={tabs:function(){return TABS.map(function(t){return [t[0],t[1]];});}, set:setMetric};
+  var playBtn=document.getElementById('skyPlay'), playTimer=null;
+  function stopPlay(){ if(playTimer){clearInterval(playTimer); playTimer=null;} if(playBtn){playBtn.textContent='▶'; playBtn.classList.remove('on');} }
+  function togglePlay(){ if(playTimer){stopPlay(); return;} if(st.idx==null||st.idx>=st.view.length-1) st.idx=0; playBtn.textContent='⏸'; playBtn.classList.add('on'); playTimer=setInterval(function(){ if(st.idx>=st.view.length-1){stopPlay(); return;} st.idx++; marker(); }, 110); }
+  if(playBtn) playBtn.addEventListener('click', togglePlay);
+
+  tabsEl.addEventListener('click', function(e){ var b=e.target.closest('button[data-k]'); if(!b)return; setMetric(b.dataset.k); });
+  rngEl.addEventListener('click', function(e){ var b=e.target.closest('button[data-r]'); if(!b)return; st.range=+b.dataset.r; st.idx=null; stopPlay(); drawRanges(); draw(); saveHash(); });
+  scrub.addEventListener('input', function(){ st.idx=+scrub.value; marker(); });
+  chart.addEventListener('mousemove', function(e){
+    var svg=chart.querySelector('svg'); if(!svg||!st.geo)return;
+    var r=svg.getBoundingClientRect();
+    var gx=(e.clientX-r.left)*st.geo.W/r.width;
+    var i=Math.round((gx-st.geo.ml)/(st.geo.W-st.geo.ml-st.geo.mr)*(st.view.length-1));
+    i=Math.max(0,Math.min(st.view.length-1,i));
+    if(i!==st.idx){st.idx=i; marker();}
+  });
+  chart.addEventListener('mouseleave', function(){ if(st.view){st.idx=st.view.length-1; marker();} });
+  chart.addEventListener('keydown', function(e){
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){ e.preventDefault(); st.idx=Math.max(0,Math.min(st.view.length-1,(st.idx||0)+(e.key==='ArrowRight'?1:-1))); marker(); }
+  });
+  var rt=null; window.addEventListener('resize', function(){ clearTimeout(rt); rt=setTimeout(draw, 150); });
+
+  var CMAP=[['SRF','srf'],['SOFR','spread'],['SOMA','billswow'],['准备金','reserves'],['净流动性','netliq'],['金融条件','nfci'],['黄金','gold'],['BTC','btc'],['纳指','ndx'],['ZEC','zec'],['区域银行','kre']];
+  [].forEach.call(document.querySelectorAll('.grid .card'), function(c){
+    var kk=(c.querySelector('.k')||{}).textContent||''; if(kk.indexOf('RDE')>=0) return;
+    for(var i=0;i<CMAP.length;i++){ if(kk.indexOf(CMAP[i][0])>=0){
+      (function(key){ c.classList.add('clickable'); c.title='点一下 → 在互动图里看 '+(NM[key]||''); c.addEventListener('click', function(){ setMetric(key); document.getElementById('sky').scrollIntoView({behavior:'smooth',block:'start'}); }); })(CMAP[i][1]);
+      break; } }
+  });
+
+  try{ var hh=location.hash; if(hh.indexOf('#sky=')===0){ var ab=hh.slice(5).split(','); if(S[ab[0]]) st.k=ab[0]; if(ab[1]!=null&&ab[1]!=='') st.range=+ab[1]; } }catch(e){}
+  drawTabs(); drawRanges(); draw();
+})();
+</script>'''
+
+
+CMDK_JS = r'''<script>
+(function(){
+  var box=document.createElement('div'); box.id='cmdk';
+  box.innerHTML='<div class="cmdk-box"><input id="cmdkInput" autocomplete="off" placeholder="跳转：输入指标名或章节"><div class="cmdk-list" id="cmdkList"></div></div>';
+  document.body.appendChild(box);
+  var input=document.getElementById('cmdkInput'), list=document.getElementById('cmdkList');
+  var items=[], cur=0;
+  function build(){
+    items=[];
+    [].forEach.call(document.querySelectorAll('.nav a'), function(a){ items.push({t:a.textContent, kind:'章节', go:function(){ location.hash=a.getAttribute('href'); }}); });
+    if(window.LIQSKY) window.LIQSKY.tabs().forEach(function(t){ items.push({t:t[1], kind:'指标', go:function(){ window.LIQSKY.set(t[0]); var y=document.getElementById('sky'); if(y) y.scrollIntoView({behavior:'smooth',block:'start'}); }}); });
+  }
+  function render(){
+    var q=input.value.trim().toLowerCase();
+    var fl=items.filter(function(it){ return !q||it.t.toLowerCase().indexOf(q)>=0; });
+    if(cur>=fl.length) cur=Math.max(0,fl.length-1);
+    list._fl=fl;
+    list.innerHTML=fl.map(function(it,i){ return '<div class="cmdk-item'+(i===cur?' sel':'')+'" data-i="'+i+'"><span>'+it.t+'</span><span class="cmdk-kind">'+it.kind+'</span></div>'; }).join('') || '<div class="cmdk-item">没找到</div>';
+  }
+  function close(){ box.classList.remove('open'); }
+  function open(){ build(); input.value=''; cur=0; render(); box.classList.add('open'); input.focus(); }
+  function pick(i){ var fl=list._fl||[]; if(fl[i]){ fl[i].go(); close(); } }
+  list.addEventListener('click', function(e){ var el=e.target.closest('.cmdk-item'); if(el&&el.dataset.i!=null) pick(+el.dataset.i); });
+  input.addEventListener('input', function(){ cur=0; render(); });
+  input.addEventListener('keydown', function(e){
+    var fl=list._fl||[];
+    if(e.key==='ArrowDown'){ e.preventDefault(); cur=Math.min(fl.length-1,cur+1); render(); }
+    else if(e.key==='ArrowUp'){ e.preventDefault(); cur=Math.max(0,cur-1); render(); }
+    else if(e.key==='Enter'){ e.preventDefault(); pick(cur); }
+    else if(e.key==='Escape'){ close(); }
+  });
+  box.addEventListener('click', function(e){ if(e.target===box) close(); });
+  document.addEventListener('keydown', function(e){
+    if((e.metaKey||e.ctrlKey)&&(e.key==='k'||e.key==='K')){ e.preventDefault(); if(box.classList.contains('open')) close(); else open(); }
+  });
+  var tb=document.getElementById('tools');
+  if(tb){ var b=document.createElement('button'); b.type='button'; b.className='toolbtn'; b.id='cmdkBtn'; b.textContent='⌘K'; b.title='快速跳转（⌘K）'; b.style.fontSize='11px'; b.addEventListener('click', open); tb.insertBefore(b, tb.firstChild); }
+})();
+</script>'''
+
+
 def _tip(text):
     """悬停提示：data-tip 属性（原生 title 在打印/长文本上不好用，这里用自绘 tooltip）"""
     return ' data-tip="%s"' % H.escape(text).replace('"', '&quot;')
@@ -282,6 +541,67 @@ def spark(vals):
     return ('<svg class="spark" viewBox="0 0 %d %d" preserveAspectRatio="none" aria-hidden="true">'
             '<polyline points="%s"/><circle cx="%.1f" cy="%.1f" r="1.7"/></svg>'
             % (W, H, pts, lx, ly))
+
+
+def sky_json(series, cfg):
+    """给互动图嵌数据：都用「好读的单位」（亿 / 万亿 / bp / 美元）。"""
+    import json
+    daily = series.get('daily') or {}
+    weekly = series.get('weekly') or {}
+    prices = series.get('prices') or {}
+    nfci = (series.get('nfci') or {}).get('NFCI') or {}
+
+    def r(v, nd):
+        return None if v is None else round(v, nd)
+
+    d = []
+    for k in sorted(daily):
+        v = daily[k]
+        srf = v.get('srf')
+        rrp = v.get('rrp')
+        d.append([k,
+                  None if srf is None else round(srf / 1e8, 2),
+                  None if v.get('sofr') is None else round(v['sofr'], 2),
+                  None if v.get('iorb') is None else round(v['iorb'], 2),
+                  None if rrp is None else round(rrp / 1e8, 2)])
+
+    # 净流动性（跟 liqmon 同一算法：WALCL − TGA − ON RRP）
+    fa = series.get('fed_assets') or {}
+    rrp_d = [(k, daily[k]['rrp']) for k in sorted(daily) if daily[k].get('rrp') is not None]
+    w = []
+    for k in sorted(weekly):
+        v = weekly[k]
+        f = fa.get(k)
+        if f is None:
+            pv = [x for x in fa if x <= k]
+            f = fa[max(pv)] if pv else None
+        tga = v.get('tga')
+        nl = None
+        if f is not None and tga is not None:
+            rp = [x for dd, x in rrp_d if dd <= k]
+            nl = (f - tga - (rp[-1] if rp else 0)) / 1e12
+        w.append([k,
+                  None if v.get('bills') is None else round(v['bills'] / 1e8, 1),
+                  None if v.get('reserves') is None else round(v['reserves'] / 1e12, 4),
+                  None if tga is None else round(tga / 1e12, 4),
+                  None if nl is None else round(nl, 4)])
+
+    n = [[k, round(nfci[k], 3)] for k in sorted(nfci)]
+    p = {}
+    for key, nd in (('gold', 1), ('btc', 0), ('ndx', 1), ('zec', 2),
+                    ('kre', 2), ('real10', 2), ('dxy', 2)):
+        arr = [[k, round(prices[k][key], nd)] for k in sorted(prices)
+               if prices[k].get(key) is not None]
+        if arr:
+            p[key] = arr
+
+    thr = {'srf': round(cfg['srf_stress_abs'] / 1e8, 0),
+           'spread': cfg['spread_stress_bp'],
+           'bills': round(cfg['bills_purchase_wow'] / 1e8, 0),
+           'reserves': round(cfg['reserves_low'] / 1e12, 2),
+           'rrp': round(cfg['rrp_low'] / 1e8, 0)}
+    return json.dumps({'d': d, 'w': w, 'n': n, 'p': p, 'thr': thr},
+                      ensure_ascii=False, separators=(',', ':'))
 
 
 def howto(text):
@@ -994,7 +1314,7 @@ def render(series, state, cfg, result):
     asset_cards = _sp_add(asset_cards, 'ZEC', spark(_pvals('zec')))
     asset_cards = _sp_add(asset_cards, '区域银行 KRE', spark(_pvals('kre')))
 
-    body = [summary_block(result, cfg),
+    body = [summary_block(result, cfg), SKY_HTML,
             '<h2>一、当前状态</h2>', cards,
             howto('这七张卡，从左往右看：<b>SRF</b> 有没有人抢着借钱；<b>SOFR−IORB</b> 借钱比存美联储贵多少；'
                   '<b>短债周增</b> 联储自己下场买了没有；<b>准备金 / RRP</b> 池子里还剩多少水。每张卡下面那行小字就是读数线。'
@@ -1134,7 +1454,7 @@ def render(series, state, cfg, result):
     html = html.replace('\x00TBL\x00', '<div class="tblwrap"><table')
     # v3：阅读进度条 / 交互工具条 / 脚本
     html = html.replace('<body><div class="wrap">', '<body><div id="readbar"></div><div class="wrap">', 1)
-    html = html.replace('</body>', UI_HTML + '</body>', 1)
+    html = html.replace('</body>', '<script id="sky-data" type="application/json">' + sky_json(series, cfg) + '</script>' + UI_HTML + SKY_JS + CMDK_JS + '</body>', 1)
     return html
 
 

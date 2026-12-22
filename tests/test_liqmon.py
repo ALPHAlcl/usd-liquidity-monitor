@@ -255,6 +255,22 @@ class TestRender(unittest.TestCase):
         html = liqpage.render({}, {}, CFG, {'light': 'grey', 'rules': [], 'metrics': {}, 'data_date': None})
         self.assertIn('数据不足', html)
 
+    def test_sky_interactive_embeds(self):
+        series = make_series()
+        result = liqmon.evaluate(series, CFG)
+        html = liqpage.render(series, {}, CFG, result)
+        self.assertIn('id="sky-data"', html)
+        self.assertIn('id="skyChart"', html)
+        self.assertIn('id="skyPlay"', html)
+        self.assertIn('cmdk', html)
+        # 嵌进去的 JSON 必须能解析，且带 daily 数组
+        import re as _r, json as _j
+        m = _r.search(r'<script id="sky-data" type="application/json">(.*?)</script>', html, _r.S)
+        self.assertTrue(m)
+        d = _j.loads(m.group(1))
+        self.assertIn('d', d)
+        self.assertIn('thr', d)
+
     def test_help_sections(self):
         result = liqmon.evaluate(make_series(), CFG)
         result['metrics']['sources_ok'] = ['srf']
