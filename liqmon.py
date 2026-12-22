@@ -799,6 +799,29 @@ def fetch_nfci():
     return {'NFCI': fetch_fred('NFCI'), 'ANFCI': fetch_fred('ANFCI')}
 
 
+def fetch_bank_assets():
+    """《Santa Baby》水源③：美国商业银行总资产（FRED TLAACBW027SBOG，周，十亿美元）"""
+    return fetch_fred('TLAACBW027SBOG')
+
+
+def fetch_hkma_usd_deposits():
+    """《Santa Baby》水源④：香港银行体系美元存款（HKMA 金融数据月报，百万港元）"""
+    u = ('https://api.hkma.gov.hk/public/market-data-and-statistics/monthly-statistical-'
+         'bulletin/banking/customer-deposits-by-currency?lang=en')
+    raw = http_get(u, timeout=30, retries=1).decode('utf-8', 'replace')
+    d = json.loads(raw)
+    recs = ((d.get('result') or {}).get('records') or [])
+    out = {}
+    for r in recs:
+        m = r.get('end_of_month')
+        v = r.get('deposits_usd')
+        if m and v is not None:
+            out[m] = float(v)
+    if len(out) < 5:
+        raise ValueError('HKMA 美元存款只拿到 %d 个月' % len(out))
+    return out
+
+
 def fetch_rmp_schedule():
     """官方 RMP 计划（比「已执行结果」早，且能区分再投资 vs 新增 RMP）"""
     if _cache_fresh('rmp_sched', 6):
@@ -1483,6 +1506,37 @@ def evaluate(series, cfg):
         metrics['rde_sig'] = (None if _l.get('lo95') is None or _l.get('hi95') is None
                               else (_l['lo95'] > 0 or _l['hi95'] < 0))
 
+    # 《Santa Baby》(12-15) 的四个水源：联储总资产 / TGA / 银行总资产 / 香港美元存款
+    _fa2 = series.get('fed_assets') or {}
+    if _fa2:
+        _fk = sorted(_fa2)
+        metrics['walcl'] = _fa2[_fk[-1]]
+        metrics['walcl_date'] = _fk[-1]
+        if len(_fk) > 1:
+            metrics['walcl_wow'] = _fa2[_fk[-1]] - _fa2[_fk[-2]]
+    _tgas = [(d, weekly[d]['tga']) for d in sorted(weekly) if weekly[d].get('tga') is not None]
+    if len(_tgas) >= 2:
+        metrics['tga_wow'] = _tgas[-1][1] - _tgas[-2][1]
+        metrics['tga_prev_date'] = _tgas[-2][0]
+    _ba2 = series.get('bank_assets') or {}
+    if _ba2:
+        _bk = sorted(_ba2)
+        metrics['bank_assets'] = _ba2[_bk[-1]]
+        metrics['bank_assets_date'] = _bk[-1]
+        metrics['bank_assets_4w'] = (_ba2[_bk[-1]] - _ba2[_bk[-5]]) if len(_bk) > 4 else None
+        metrics['bank_assets_13w'] = (_ba2[_bk[-1]] - _ba2[_bk[-14]]) if len(_bk) > 13 else None
+    _hk = series.get('hkma_usd') or {}
+    if _hk:
+        _hk = dict(sorted(_hk.items()))
+        _hks = list(_hk)
+        metrics['hkma_usd'] = _hk[_hks[-1]]
+        metrics['hkma_usd_month'] = _hks[-1]
+        metrics['hkma_usd_mom'] = (_hk[_hks[-1]] - _hk[_hks[-2]]) if len(_hks) > 1 else None
+        if len(_hks) > 12:
+            metrics['hkma_usd_yoy'] = _hk[_hks[-1]] - _hk[_hks[-13]]
+    if metrics.get('reserves') and metrics.get('iorb'):
+        metrics['iorb_bill'] = metrics['reserves'] * metrics['iorb'] / 100.0
+
     # 海耶斯本人的买入动作（他发推「Send It / doubled / bought」时记一条信号，供提醒 + 页面上屏）
     _stall = series.get('stallions') or {}
     if _stall:
@@ -2118,6 +2172,8 @@ def collect(series, cfg, backfill=False):
         ('stallions', fetch_stallions),
         ('rde', fetch_rde),
         ('nfci', fetch_nfci),
+        ('bank_assets', lambda: fetch_fred('TLAACBW027SBOG', since)),
+        ('hkma_usd', fetch_hkma_usd_deposits),
         ('rmp_sched', fetch_rmp_schedule),
     ]
 
@@ -2163,6 +2219,12 @@ def collect(series, cfg, backfill=False):
             fa[d] = float(v) * 1e6
     if results.get('nfci'):
         series['nfci'] = results['nfci']
+    if results.get('bank_assets'):
+        _ba = series.setdefault('bank_assets', {})
+        for d, v in results['bank_assets'].items():
+            _ba[d] = float(v)
+    if results.get('hkma_usd'):
+        series['hkma_usd'] = results['hkma_usd']
     if results.get('stallions'):
         series['stallions'] = results['stallions']
     for k in ('sep', 'statement', 'news', 'tsy', 'rmp_sched', 'hayes_pos', 'rde'):

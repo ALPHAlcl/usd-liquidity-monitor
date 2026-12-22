@@ -270,6 +270,15 @@ class TestRender(unittest.TestCase):
         d = _j.loads(m.group(1))
         self.assertIn('d', d)
         self.assertIn('thr', d)
+        for k in ('fa', 'ba', 'hk'):
+            self.assertIn(k, d)
+
+    def test_santa_baby_block(self):
+        series = make_series()
+        result = liqmon.evaluate(series, CFG)
+        html = liqpage.render(series, {}, CFG, result)
+        self.assertIn('Santa Baby', html)
+        self.assertIn('水源', html)
 
     def test_help_sections(self):
         result = liqmon.evaluate(make_series(), CFG)

@@ -329,8 +329,10 @@ SKY_JS = r'''<script>
   S.spread=D.d.filter(function(r){return r[2]!=null&&r[3]!=null;}).map(function(r){return [r[0], Math.round((r[2]-r[3])*1000)/10];});
   S.billswow=[]; for(var i=1;i<D.w.length;i++){ if(D.w[i][1]!=null&&D.w[i-1][1]!=null) S.billswow.push([D.w[i][0], Math.round((D.w[i][1]-D.w[i-1][1])*10)/10]); }
   ['gold','btc','ndx','zec','kre'].forEach(function(k){ S[k]=D.p[k]||[]; });
+  S.fedassets=D.fa||[]; S.bank=D.ba||[]; S.hk=D.hk||[];
+  S.tga=D.w.filter(function(r){return r[3]!=null;}).map(function(r){return [r[0], r[3]];});
 
-  var TABS=[['srf','SRF 用量','亿'],['spread','SOFR−IORB','bp'],['reserves','准备金','万亿'],['rrp','RRP','亿'],['billswow','短债周增','亿'],['netliq','净流动性','万亿'],['nfci','NFCI',''],['ndx','纳指 100','$'],['gold','黄金','$'],['btc','BTC','$'],['zec','ZEC','$'],['kre','KRE','$']];
+  var TABS=[['srf','SRF 用量','亿'],['spread','SOFR−IORB','bp'],['reserves','准备金','万亿'],['rrp','RRP','亿'],['billswow','短债周增','亿'],['netliq','净流动性','万亿'],['nfci','NFCI',''],['ndx','纳指 100','$'],['gold','黄金','$'],['btc','BTC','$'],['zec','ZEC','$'],['kre','KRE','$'],['fedassets','联储总资产','万亿'],['tga','TGA','万亿'],['bank','银行总资产','万亿'],['hk','香港美元存款（万亿港元）','万亿']];
   var THR={srf:D.thr.srf, spread:D.thr.spread, reserves:D.thr.reserves, rrp:D.thr.rrp, billswow:D.thr.bills};
   var THRN={srf:'挤压线', spread:'警戒线', reserves:'见底线', rrp:'见底线', billswow:'触发线'};
   var LOW={reserves:1, rrp:1};
@@ -603,7 +605,10 @@ def sky_json(series, cfg):
            'bills': round(cfg['bills_purchase_wow'] / 1e8, 0),
            'reserves': round(cfg['reserves_low'] / 1e12, 2),
            'rrp': round(cfg['rrp_low'] / 1e8, 0)}
-    return json.dumps({'d': d, 'w': w, 'n': n, 'p': p, 'thr': thr},
+    fa = [[k, round(v / 1e12, 3)] for k, v in sorted((series.get('fed_assets') or {}).items())]
+    ba = [[k, round(v / 1000.0, 2)] for k, v in sorted((series.get('bank_assets') or {}).items())]
+    hk = [[k, round(v / 1e6, 2)] for k, v in sorted((series.get('hkma_usd') or {}).items())]
+    return json.dumps({'d': d, 'w': w, 'n': n, 'p': p, 'thr': thr, 'fa': fa, 'ba': ba, 'hk': hk},
                       ensure_ascii=False, separators=(',', ':'))
 
 
@@ -1844,16 +1849,21 @@ def hayes_window(series, m, cfg):
     # 他点名的四个标的（ZEC/HYPE/UNI/ENA）：现价 + 20/60 日 + 自 12-12「doubled」以来
     _st = m.get('stallions') or {}
     if _st:
+        _why = {'ZEC': 'BTC 的 beta：BTC 回到 6–7 万，ZEC 看 2,000–3,000',
+                'HYPE': 'RWA 永续合约的 DEX，成交量还会涨',
+                'UNI': '代币化股票的成交基础设施',
+                'ENA': '新银行；BTC 期货−现货价差越宽越赚'}
         _rows = ''.join(
-            '<tr><td>%s</td><td>$%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+            '<tr><td>%s</td><td>$%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
             % (sym,
                ('%.4f' % v['px']) if v.get('px') and v['px'] < 1 else ('%.2f' % v['px']) if v.get('px') else '—',
-               pct(v.get('ret20')), pct(v.get('ret60')), pct(v.get('since_1212')))
+               pct(v.get('ret20')), pct(v.get('ret60')), pct(v.get('since_1212')),
+               _why.get(sym, '—'))
             for sym, v in ((k, _st[k]) for k in ('ZEC', 'HYPE', 'UNI', 'ENA') if k in _st))
         _tbl = ('<p style="margin-top:10px"><b>他的四匹马（12-12 他点名 doubled 的四个标的）</b>'
                 '　<span style="color:var(--dim)">现价与涨跌，用来看「他跟了之后有没有走出来」</span></p>'
                 '<div class="tblwrap"><table><tr><th>代币</th><th>现价</th><th>20 日</th>'
-                '<th>60 日</th><th>自 12-12 加倍以来</th></tr>%s</table></div>' % _rows)
+                '<th>60 日</th><th>自 12-12 加倍以来</th><th>《Santa Baby》里为什么选它</th></tr>%s</table></div>' % _rows)
         if hay_html:
             hay_html += _tbl
         else:
@@ -1918,7 +1928,55 @@ def hayes_window(series, m, cfg):
         return ''
     ck_html = hayes_checklist(series, m, cfg)
     return ('<h2>★ 海耶斯窗口：条件清单 · 他的动作 · RMP 观测</h2>'
-            '<div class="help">%s%s%s</div>' % (ck_html, hay_html, rmp_html))
+            '<div class="help">%s%s%s%s</div>' % (ck_html, santa_block(m), hay_html, rmp_html))
+
+
+def santa_block(m):
+    """《Santa Baby》(12-15) 的四个水源：联储 / TGA / 美国银行 / 中国出口美元"""
+    import datetime as _dt
+    walcl = m.get('walcl'); ww = m.get('walcl_wow')
+    tga = m.get('tga'); tw = m.get('tga_wow')
+    ba = m.get('bank_assets'); ba4 = m.get('bank_assets_4w')
+    hk = m.get('hkma_usd'); hm = m.get('hkma_usd_mom'); hy = m.get('hkma_usd_yoy')
+    hkm = m.get('hkma_usd_month') or ''
+
+    def w(v):   # 美元级 → 万亿
+        return ('%.2f 万亿' % (v / 1e12)) if v is not None else '—'
+
+    def bs(v):  # $B → 亿
+        return ('%+.0f 亿' % (v * 10)) if v is not None else '—'
+
+    try:
+        weeks = (_dt.date(2027, 3, 31) - _dt.datetime.now(TZ).date()).days // 7
+        wk_txt = '还剩 %d 周' % weeks if weeks > 0 else '窗口已过'
+    except Exception:
+        wk_txt = ''
+    hk_txt = ('%.2f 万亿港元（%s）' % (hk / 1e6, hkm)) if hk is not None else '—'
+    hk_chg = ('%+.0f 亿' % (hm / 100)) if hm is not None else '—'
+    hk_y = ('%+.2f 万亿' % (hy / 1e6)) if hy is not None else '—'
+
+    return ('<div class="santa">'
+            '<p style="margin-top:14px"><b>《Santa Baby》（12-15）：这波钱从哪来，能看到什么时候</b>　'
+            '<span style="color:var(--dim)">他说美元流动性是「必要、不充分」的条件。'
+            '<a href="https://cryptohayes.medium.com/santa-baby-a3998c696ee6">原文</a></span></p>'
+            '<div class="tblwrap"><table>'
+            '<tr><th>水源</th><th>他说的</th><th>最新</th><th>变化</th></tr>'
+            '<tr><td>① 联储</td><td>RMP 重新买短债（到 1 月中 100 亿）＋ 加息后付 IORB 的利息：按现在的数 3.00 万亿 × 4.15%% ≈ 每年 1,245 亿，每加 25bp 再多 75 亿。'
+            '数额不大，重要的是停了半年又开始扩表。</td><td>总资产 %s</td><td>周 %s</td></tr>'
+            '<tr><td>② 财政部 TGA</td><td>明年 3 月债务上限到点，只能花 TGA（约 9,000 亿）。1 月起两党吵，'
+            '4 月报税季 TGA 回点血，然后又接着花。</td><td>TGA %s</td><td>周 %s</td></tr>'
+            '<tr><td>③ 美国银行</td><td>银行的资产负债表还在扩，每扩一点就多造一点钱。eSLR 松了、Wells Fargo 已获准重新扩表。'
+            '就算少贷给 AI，钱也得去别处（币、黄金）。</td><td>总资产 %.2f 万亿</td><td>4 周 %s</td></tr>'
+            '<tr><td>④ 中国出口的美元</td><td>出口顺差创纪录、人民币却没升 → 美元没换回国内，存到了香港（Sinodollar）。'
+            '关税吵得凶，但谁都不想真把这条路堵死。</td><td>香港美元存款 %s</td><td>月 %s · 年 %s</td></tr>'
+            '</table></div>'
+            '<p class="q" style="color:var(--dim)">「市场看的是变化，不是水平」——他自己的话。他说这几个水源加起来，宽松能撑到 2027 年 3 月底（%s）。但也没押满：'
+            '伊朗 / 乌克兰 → 油价；AI 股再跌 → 纳指拖币。11 月底到 12 月初美股和币都去了一波杠杆，他觉得现在可以开始加仓。</p>'
+            '</div>'
+            % (w(walcl), syi(ww) if ww is not None else '—',
+               w(tga) if tga is not None else '—', syi(tw) if tw is not None else '—',
+               (ba / 1000.0) if ba is not None else 0.0, (bs(ba4) + (' · 13 周 %+.0f 亿' % (m.get('bank_assets_13w') * 10) if m.get('bank_assets_13w') is not None else '')) if ba4 is not None else '—',
+               hk_txt, hk_chg, hk_y, wk_txt))
 
 
 def summary_block(result, cfg):
@@ -2009,6 +2067,7 @@ def summary_block(result, cfg):
 SRF 和逼宫线是海耶斯原文里的；利差、准备金/RRP、背离的 +3%% 这些阈值是我自己定的。
 准备金和 RRP 只看背景，不判灯。RRP 见底是结构性的，真拿它当触发条件，灯能一直黄着。
 数来自纽约联储和美联储的公开接口，不要 key。价格在币安 / Kraken / Coinbase 里自动挑，黄金先试 GC=F，不行退 PAXG。</p>
+<p class="src"><b>《Santa Baby》（12-15）</b>：看多美元流动性到 2027 年 3 月底。四个水源：联储 RMP、TGA 花钱（明年 3 月债务上限）、美国银行扩表、中国出口的美元存去香港。他自己也说流动性是「必要、不充分」：怕油价（伊朗 / 乌克兰）和 AI 股。<a href="#sec-2">四个水源的实时读数 →</a></p>
 </div>%s""" % (hayes_note, verdict, fact, yi(cfg['bills_purchase_wow']), ctx)
 
 
@@ -2144,7 +2203,7 @@ def help_block(m, cfg):
         sched = ('12 月 FOMC 已开完（加息 25bp 至 4.00–4.25%%）；<b>12/11 纽约联储已公告 RMP 重启</b>'
                  '（%s—%s：新增约 %.0f 亿美元 + 再投资 %.0f 亿，上期 RMP 为 0）。'
                  '接下来盯：① 每个周四 H.4.1 的短债净增（确认真的执行）② 2027 年还会不会加息（点阵中位 4.6%%）'
-                 '③ 纳指离逼宫线还有多远。'
+                 '③ 纳指离逼宫线还有多远 ④ 3 月债务上限前后的 TGA 怎么花（《Santa Baby》的主线）。'
                  % (per.get('start'), per.get('end'), (per.get('rmp') or 0) * 10,
                     (per.get('reinvest') or 0) * 10))
     else:
@@ -2188,7 +2247,7 @@ def help_block(m, cfg):
 <p>2. <b>降息不等于放水。</b>降息让钱变便宜，买债才让钱变多。这两件事经常隔好几个月。</p>
 <p>3. <b>红灯不等于明天就涨。</b>它只说明「条件成立」。海耶斯自己说的是金和币先动、股票最后，是底部标志，不是立刻涨。回测也不支持「买债后 60 日必涨」。</p>
 
-<h3>他这两篇文章说了什么</h3>
+<h3>他这几篇文章说了什么</h3>
 <p><b>《黄仁勋福音》（12-02）</b>把 Nvidia 说成 AI 圈的央行：卖显卡赚的钱又借回给客户买显卡，等于自己印信用。
 对中国的销路断了之后，这台印钞机停了，AI 的信贷泡泡要爆。他画的<b>逼宫线</b>是纳指跌破 2026 年 3 月低点
 （原话「纳指不跌破，美联储不会慌」）。<b>买入信号</b>是金或币在涨、纳指在跌或不动，也就是背离；
@@ -2197,12 +2256,18 @@ def help_block(m, cfg):
 先放风说 AI 能破解加密、威胁银行系统，联储「有资格」把网络安全写进政策，救市就顺理成章了。
 等联储口头或行动认了这个威胁，市场就会学着「量子恐慌越多、印钞越多」。他因此认为
 BTC 在 4.1 万美元左右见底，拿 ZEC 当「高 beta BTC」。</p>
-<p class="q">这两条都是叙事交易，不是流动性硬指标。页面能自动核对的是：FOMC 声明里有没有出现
-AI、网络、加密、量子的措辞（他要的「口头承认」）。最新一份没有提。</p>
+<p><b>《Santa Baby》（12-15）</b>：看多美元流动性到 2027 年 3 月底，理由是四个水源 —— 联储 RMP 重新扩表；
+明年 3 月债务上限到期后财政部花 TGA（约 9,000 亿）；美国银行还在扩表；中国出口顺差换来的美元没回国内，存到了香港。
+他也说流动性「必要、不充分」：怕伊朗 / 乌克兰的油价，怕 AI 股再跌。
+点了四个 priority asset：UNI（代币化股票）、ENA（新银行）、HYPE（RWA 永续）、ZEC（BTC 的 beta）。
+<a href="https://cryptohayes.medium.com/santa-baby-a3998c696ee6">原文</a></p>
+<p class="q">前两篇是叙事交易，不是流动性硬指标。页面能自动核对的是：FOMC 声明里有没有出现
+AI、网络、加密、量子的措辞（他要的「口头承认」）。最新一份没有提。
+《Santa Baby》偏流动性框架；四个水源也还是他的判断，不是公式。</p>
 
 <h3>他的仓位，接下来看什么</h3>
 <p><b>他的仓位：</b>12-12 他说「I doubled our directional risk」，把方向性仓位翻倍：UNI、HYPE、ENA、ZEC。
-他还说 BTC 底在 4.1 万附近，可能还有一跌再买。等联储认怂，他再加码。</p>
+12-15《Santa Baby》又把它们点成四个 priority asset。他还说 BTC 底在 4.1 万附近，可能还有一跌再买。等联储认怂，他再加码。</p>
 <p><b>近期日程：</b>%s</p>
 <p class="q">本页不测价格，只回答「条件成不成立」。阈值都在 liq-config.json 里，想改自己改。</p>
 %s</div>""" % ('<b>已经开始发生了</b>（剧本表第③步已打勾）。但公告不等于执行，执行也不等于价格马上涨。'
@@ -2241,6 +2306,8 @@ def lineage_block():
         ('TGA', 'FRED `WTREGEN`', '周', '周三时点', '百万美元'),
         ('SOMA 短债', 'NY Fed `/api/soma/summary.json`', '周', '周三时点', '周增 = 差分 ÷ 周数'),
         ('美联储总资产', 'FRED `WALCL`', '周', '周三', '百万美元 → 万亿；NL = WALCL − TGA − RRP'),
+        ('美国银行总资产', 'FRED `TLAACBW027SBOG`', '周', '周三', '十亿美元 → 万亿（《Santa Baby》水源③）'),
+        ('香港美元存款', 'HKMA 月报 `customer-deposits-by-currency`', '月', '月末', '百万港元 → 万亿港元（《Santa Baby》水源④）'),
         ('纳指 100', 'FRED `NASDAQ100`', '日', '收盘', '指数'),
         ('10Y 实际利率', 'FRED `DFII10`', '日', '收盘', '百分比'),
         ('美元指数', 'FRED `DTWEXBGS`', '日/周', '收盘', '广义贸易加权指数（非 ICE DXY）'),
@@ -2319,6 +2386,10 @@ Nvidia 是 AI 的央行，Jensen 被“拿下”后其信用扩张停止 → 纳
 AI 实验室需要恐慌来换救市 → 联储把网络/AI 风险纳入政策 → 降息+印钱或国有化 → 市场学会「量子恐慌=印钞」→
 他抄底 BTC（~4.1 万）并加仓 ZEC，等联储口头承认 AI 风险就加码。
 <a href="https://cryptohayes.medium.com/fear-is-the-mind-killer-8f5ffca23147">原文</a>。</p>
+<p><b>出处四：</b>Arthur Hayes，2026-12-15《Santa Baby》：
+看多美元流动性到 2027 年 3 月底，四个水源 —— 联储（RMP + IORB）、财政部 TGA（债务上限）、美国银行扩表、中国出口美元存香港。
+他自己讲「流动性是必要、不充分」。风险：伊朗 / 乌克兰油价、AI 股。四个 priority asset：UNI、ENA、HYPE、ZEC。
+<a href="https://cryptohayes.medium.com/santa-baby-a3998c696ee6">原文</a>。</p>
 <p><b>阈值：</b>SRF 近 5 日峰值 ≥ %s；SOFR−IORB ≥ %.0fbp；准备金 &lt; %s 且 RRP &lt; %s；
 短债周增 ≥ %s；<b>或官方公告的 RMP 计划 &gt; 0（红灯的另一条来源）</b>；SRF 连续 %d 个交易日超线；纳指 ≤ 2026-03 低点 = 逼宫；
 背离信号 = 金/币 20 日 ≥ +%.0f%% 且纳指 20 日 ≤ %.0f%%。</p>
@@ -2367,6 +2438,10 @@ def freshness_block(series, m):
     add('10Y 实际利率', last_price('real10'), 5)
     add('美元指数', last_price('dxy'), 7)
     add('区域银行 KRE', last_price('kre'), 5)
+    _ba = series.get('bank_assets') or {}
+    add('美国银行总资产', max(_ba) if _ba else None, 10)
+    _hk = series.get('hkma_usd') or {}
+    add('香港美元存款（HKMA）', (max(_hk) + '-01') if _hk else None, 60)
     _nf = (series.get('nfci') or {}).get('NFCI') or {}
     add('金融条件 NFCI', max(_nf) if _nf else None, 10)
     _rde = (series.get('rde') or {}).get('latest') or {}
